@@ -89,6 +89,33 @@ def get_slack_webhook_url() -> str | None:
     return url.get_secret_value() if url else None
 
 
+class ApiSettings(BaseSettings):
+    """Only the demo API's key and address, so the API and dashboard start without other keys."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=True)
+
+    API_KEY: SecretStr | None = None
+    API_URL: str = "http://127.0.0.1:8000"
+
+    @field_validator("API_KEY", "API_URL", mode="before")
+    @classmethod
+    def _blank_is_missing(cls, v: object) -> object:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+def get_api_key() -> str | None:
+    """The demo API key (a secret: send it only in the X-API-Key header, never print it)."""
+    key = ApiSettings().API_KEY
+    return key.get_secret_value() if key else None
+
+
+def get_api_url() -> str:
+    """Base URL the dashboard uses to reach the API."""
+    return (ApiSettings().API_URL or "http://127.0.0.1:8000").rstrip("/")
+
+
 class SettingsError(RuntimeError):
     """Raised when required settings are missing or invalid."""
 

@@ -1,7 +1,7 @@
 """All SQL the UI needs. Read-only, typed, one connection argument.
 
-Pages must not contain SQL; they call these functions (Phase 8 puts FastAPI in front of the same
-functions). Every function only SELECTs, so a read-only connection or role is enough.
+Pages must not contain SQL; they call these functions, and so does the FastAPI layer in
+ap_agent.api. Every function only SELECTs, so a read-only connection or role is enough.
 """
 
 from datetime import date, datetime
@@ -408,12 +408,15 @@ _TAB_SQL: dict[str, tuple[tuple[str, ...], str]] = {
     "decided": (("ATTACHED", "REJECTED"), "p.decided_at DESC NULLS LAST, p.id DESC"),
 }
 
-_CARD_SQL = """
+_CARD_SELECT = """
 SELECT p.thread_id, p.status, p.s3_key, p.vendor_id, v.name, p.invoice_number, p.invoice_date,
        p.po_id, p.po_number, p.currency, p.total, p.due_date, p.discount_deadline, p.anomalies,
        p.anomaly_report, p.review_json, p.extracted_json, p.decided_by, p.decided_at, p.decision,
        p.decision_note
 FROM agent.parked_invoices p LEFT JOIN trex.vendors v ON v.id = p.vendor_id
+"""
+
+_CARD_SQL = _CARD_SELECT + """
 WHERE p.status = ANY(%(statuses)s)
 ORDER BY {order}
 LIMIT %(n)s
@@ -581,6 +584,62 @@ def list_approval_cards(conn: psycopg.Connection[Any], tab: Tab, today: date) ->
     return [_card(r, today) for r in rows]
 
 
+def get_approval_card(
+    conn: psycopg.Connection[Any], thread_id: str, today: date
+) -> ApprovalCard | None:
+    """One parked invoice by thread id, whatever its status."""
+    row = conn.execute(_CARD_SELECT + " WHERE p.thread_id = %s", (thread_id,)).fetchone()
+    return _card(row, today) if row else None
+
+
+class QueueMetrics(BaseModel):
+    """Numbers for the dashboard's metrics strip. Amounts are per currency (never mixed)."""
+
+    counts: dict[str, int]  # READY, EXCEPTION, WAITING, ATTACHED, REJECTED (all present)
+    ready_amount: dict[str, Decimal]  # currency -> total of READY invoices
+    open_amount: dict[str, Decimal]  # currency -> total of undecided invoices
+    overdue: int  # undecided and past due
+    due_soon: int  # undecided and due within DUE_SOON_DAYS (today included)
+
+
+DUE_SOON_DAYS = 7
+OPEN_STATUSES = ("READY", "EXCEPTION", "WAITING")
+ALL_STATUSES = (*OPEN_STATUSES, "ATTACHED", "REJECTED")
+
+
+def summarize_metrics(rows: list[tuple[str, str | None, int, Decimal, int, int]]) -> QueueMetrics:
+    """Fold (status, currency, count, amount, overdue, due_soon) rows into the strip's numbers."""
+    counts = dict.fromkeys(ALL_STATUSES, 0)
+    ready: dict[str, Decimal] = {}
+    open_: dict[str, Decimal] = {}
+    overdue = due_soon = 0
+    for status, currency, n, amount, late, soon in rows:
+        counts[status] = counts.get(status, 0) + int(n)
+        if status not in OPEN_STATUSES:
+            continue
+        overdue += int(late)
+        due_soon += int(soon)
+        if currency is None:
+            continue
+        open_[currency] = open_.get(currency, Decimal(0)) + Decimal(amount)
+        if status == "READY":
+            ready[currency] = ready.get(currency, Decimal(0)) + Decimal(amount)
+    return QueueMetrics(
+        counts=counts, ready_amount=ready, open_amount=open_, overdue=overdue, due_soon=due_soon
+    )
+
+
+def queue_metrics(conn: psycopg.Connection[Any], today: date) -> QueueMetrics:
+    rows = conn.execute(
+        "SELECT status, currency, COUNT(*), COALESCE(SUM(total), 0), "
+        "COUNT(*) FILTER (WHERE due_date < %(today)s), "
+        "COUNT(*) FILTER (WHERE due_date >= %(today)s AND due_date < %(today)s + %(days)s) "
+        "FROM agent.parked_invoices GROUP BY status, currency ORDER BY status, currency",
+        {"today": today, "days": DUE_SOON_DAYS},
+    ).fetchall()
+    return summarize_metrics([tuple(r) for r in rows])  # type: ignore[misc]
+
+
 def approval_counts(conn: psycopg.Connection[Any]) -> dict[str, int]:
     rows = conn.execute(
         "SELECT status, COUNT(*) FROM agent.parked_invoices GROUP BY status"
@@ -621,6 +680,63 @@ def card_po_lines(
         for r in rows
     ]
     return merge_card_lines(lines, billed)
+
+
+# --- payment hand-off ------------------------------------------------------------------------
+
+
+class PayableInvoice(BaseModel):
+    """An invoice a human approved (attached in TREX) and TREX has not yet marked paid."""
+
+    thread_id: str
+    vendor_id: int
+    vendor_code: str
+    vendor_name: str
+    invoice_number: str
+    invoice_date: date | None
+    po_number: str | None
+    due_date: date | None
+    currency: str
+    total: Decimal
+    approved_by: str | None
+    approved_at: datetime | None
+
+
+_PAYABLE_SQL = """
+SELECT p.thread_id, v.id, v.vendor_code, v.name, p.invoice_number, p.invoice_date, p.po_number,
+       p.due_date, p.currency, p.total, p.decided_by, p.decided_at
+FROM agent.parked_invoices p
+JOIN trex.vendors v ON v.id = p.vendor_id
+JOIN trex.invoices t ON t.vendor_id = p.vendor_id AND t.invoice_number = p.invoice_number
+WHERE p.status = 'ATTACHED' AND p.decision = 'approve' AND t.status = 'ATTACHED'
+  AND p.total IS NOT NULL AND p.currency IS NOT NULL
+  AND (%(ids)s::text[] IS NULL OR p.thread_id = ANY(%(ids)s))
+ORDER BY p.due_date NULLS LAST, p.thread_id
+"""
+
+
+def payable_invoices(
+    conn: psycopg.Connection[Any], thread_ids: list[str] | None = None
+) -> list[PayableInvoice]:
+    """Human-approved, attached, unpaid invoices (optionally only these threads)."""
+    rows = conn.execute(_PAYABLE_SQL, {"ids": thread_ids}).fetchall()
+    return [
+        PayableInvoice(
+            thread_id=r[0],
+            vendor_id=r[1],
+            vendor_code=r[2],
+            vendor_name=r[3],
+            invoice_number=r[4],
+            invoice_date=r[5],
+            po_number=r[6],
+            due_date=r[7],
+            currency=r[8],
+            total=r[9],
+            approved_by=r[10],
+            approved_at=r[11],
+        )
+        for r in rows
+    ]
 
 
 # --- notifications ---------------------------------------------------------------------------

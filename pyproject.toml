@@ -31,6 +31,7 @@ dependencies = [
     "reportlab>=5.1.0",
     "streamlit>=1.67.0",
     "uvicorn>=0.54.0",
+    "xmlschema>=4.3.2",
 ]
 
 [build-system]

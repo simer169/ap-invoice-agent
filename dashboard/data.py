@@ -1,15 +1,15 @@
-"""Data access for the dashboard: cached wrappers around ap_agent.ui_queries (no SQL here)."""
+"""Read-only data for the browse pages: cached wrappers around ap_agent.ui_queries (no SQL here).
+
+The approval queue, decisions and notifications go through the API (api_client.py).
+"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
-from decimal import Decimal
-from typing import Any
 
 import psycopg
 import streamlit as st
 
-from ap_agent import decisions
 from ap_agent import ui_queries as q
 from ap_agent.config import get_database_url, get_settings, get_ui_database_url
 from ap_agent.extract.normalize import DateOrder
@@ -81,53 +81,45 @@ def list_vendors() -> list[q.VendorRow]:
         return q.list_vendors(c)
 
 
-def today() -> date:
-    """The demo date when the demo data generator is present, else the real date."""
-    return demo_today() or date.today()
-
-
-@st.cache_data(ttl=TTL_SECONDS, show_spinner=False)
-def approval_cards(tab: q.Tab) -> list[q.ApprovalCard]:
-    with _conn() as c:
-        return q.list_approval_cards(c, tab, today())
-
-
-@st.cache_data(ttl=TTL_SECONDS, show_spinner=False)
-def approval_counts() -> dict[str, int]:
-    with _conn() as c:
-        return q.approval_counts(c)
-
-
-@st.cache_data(ttl=TTL_SECONDS, show_spinner=False)
-def card_po_lines(po_number: str | None, billed: dict[str, Decimal]) -> list[q.CardLine]:
-    with _conn() as c:
-        return q.card_po_lines(c, po_number, billed)
-
-
-def unread_notification_count() -> int:
-    with _conn() as c:  # not cached: the bell should be current
-        return q.unread_notification_count(c)
-
-
-def notifications() -> list[q.Notification]:
-    with _conn() as c:
-        return q.list_notifications(c)
-
-
-def submit_decision(thread_id: str, decision: dict[str, Any]) -> str:
-    """The only way the UI changes an invoice. Raises DecisionError when refused."""
-    status = decisions.submit_decision(thread_id, decision)
-    st.cache_data.clear()
-    return status
-
-
-def mark_notifications_read() -> None:
-    decisions.mark_notifications_read()
-
-
 def pdf_url(s3_key: str) -> str:
     """Fresh 10-minute presigned URL. Deliberately not cached, never displayed as text."""
     return q.presigned_pdf_url(s3_key, expires=600)
+
+
+MAX_PDF_PAGES = 10
+
+
+@st.cache_data(ttl=600, max_entries=20, show_spinner="Loading PDF...")
+def pdf_page_images(url: str, zoom: float = 1.5) -> list[bytes]:
+    """Download the PDF and render each page as PNG.
+
+    Streamlit iframes are sandboxed, and Chrome's PDF viewer refuses to run in a sandboxed
+    frame ("This page has been blocked by Chrome"), so the dashboard shows images instead.
+    """
+    import httpx
+    import pymupdf
+
+    resp = httpx.get(url, timeout=20, follow_redirects=True)
+    resp.raise_for_status()
+    with pymupdf.open(stream=resp.content, filetype="pdf") as doc:
+        matrix = pymupdf.Matrix(zoom, zoom)
+        return [
+            page.get_pixmap(matrix=matrix).tobytes("png")
+            for page in doc.pages(0, min(doc.page_count, MAX_PDF_PAGES))
+        ]
+
+
+def show_pdf(url: str) -> None:
+    """Render a PDF inline as page images, with a fallback link to open it in a new tab."""
+    st.link_button("Open PDF in a new tab", url)
+    try:
+        pages = pdf_page_images(url)
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"Could not render the PDF preview ({type(exc).__name__}); use the link.")
+        return
+    for png in pages:
+        st.image(png, width="stretch")
+    st.caption(f"Showing {len(pages)} page(s). Link valid 10 minutes.")
 
 
 def demo_mode() -> bool:

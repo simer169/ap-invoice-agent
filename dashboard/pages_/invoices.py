@@ -1,7 +1,6 @@
 import data
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 AMBER = "background-color: #ffe08a; color: #3b2f00"
 
@@ -71,8 +70,7 @@ with left:
         except Exception as exc:  # noqa: BLE001
             st.error(f"Could not create a PDF link ({type(exc).__name__}).")
         else:
-            st.markdown(f"[Open PDF in a new tab]({url}) (link valid 10 minutes)")
-            components.iframe(url, height=800, scrolling=True)
+            data.show_pdf(url)
     else:
         st.info("No S3 key recorded for this PDF.")
 with right:

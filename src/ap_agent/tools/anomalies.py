@@ -348,7 +348,7 @@ def llm_explain(context: dict[str, Any]) -> ExplainResult:
             temperature=0,
             max_retries=2,
             extra_body=USAGE_EXTRA_BODY,
-            validation_context={"evidence": context},
+            context={"evidence": context},
             messages=[
                 {
                     "role": "system",

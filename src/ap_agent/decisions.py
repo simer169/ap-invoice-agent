@@ -1,4 +1,4 @@
-"""Human decisions: the only way the UI (and, in Phase 8, the API) changes anything.
+"""Human decisions: the only way the UI and the API change anything.
 
 `submit_decision` resumes a paused invoice thread with Command(resume=...). The rules live in
 graph.decision_rules and are enforced again inside the graph; checking here too gives a clear error
@@ -26,7 +26,15 @@ class DecisionError(ValueError):
     """The decision was refused (unknown thread, not waiting, or it breaks a rule)."""
 
 
-def _default_graph() -> Graph:
+class UnknownThreadError(DecisionError):
+    """No saved state for this thread."""
+
+
+class DecisionConflictError(DecisionError):
+    """The thread's state does not allow a decision now (not paused, or changed under us)."""
+
+
+def default_graph() -> Graph:
     """Real graph on DATABASE_URL, built once per process (pool + checkpointer)."""
     global _graph
     with _lock:
@@ -47,17 +55,18 @@ def submit_decision(thread_id: str, decision: dict[str, Any], *, graph: Graph | 
 
     approve | reject | hold for a READY invoice;
     resolve (vendor_id?, po_id?) | reject for an exception. Always with `user` and `note`.
-    Raises DecisionError when the thread is unknown or not waiting for a decision, or when the
-    decision breaks a rule (for example approving past a block flag without a note).
+    Raises UnknownThreadError for an unknown thread, DecisionConflictError when it is not waiting
+    for a decision (or the graph refused it), and DecisionError when the decision breaks a rule
+    (for example approving past a block flag without a note).
     """
-    g = graph or _default_graph()
+    g = graph or default_graph()
     snap = g.get_state(config_for(thread_id))
     if not snap.created_at:
-        raise DecisionError(f"unknown thread {thread_id}")
+        raise UnknownThreadError(f"unknown thread {thread_id}")
     values = dict(snap.values or {})
     waiting = next((i.value.get("waiting_for") for t in snap.tasks for i in t.interrupts), None)
     if waiting not in PAUSES:
-        raise DecisionError(
+        raise DecisionConflictError(
             f"thread {thread_id} is not waiting for a decision "
             f"(status {values.get('status', 'NEW')}, waiting_for {waiting})"
         )
@@ -67,7 +76,7 @@ def submit_decision(thread_id: str, decision: dict[str, Any], *, graph: Graph | 
     g.invoke(Command(resume=decision), config_for(thread_id))
     after = dict(g.get_state(config_for(thread_id)).values or {})
     if after.get("decision_error"):  # the graph refused it (state changed under us)
-        raise DecisionError(str(after["decision_error"]))
+        raise DecisionConflictError(str(after["decision_error"]))
     return str(after.get("status", "NEW"))
 
 

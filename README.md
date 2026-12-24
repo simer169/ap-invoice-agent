@@ -33,14 +33,19 @@ flowchart LR
     D -->|unknown vendor / no PO / re-issue| E[Exception<br/>human review]
     D -->|PO partly received| P[Parked: WAITING<br/>durable checkpoint]
     D -->|PO fully received| F[4 Anomaly check<br/>rules + RAG + LLM explanation]
-    P -.->|PO becomes fully received| F
-    F --> H[Human approval]
+    P -.->|poller: PO fully received| F
+    F --> H[Human approval<br/>approve / reject / hold]
+    H -->|approved| T[Attached in TREX<br/>pain.001 payment file]
 ```
 
 1. **Email watcher** (plain code). Reads the inbox (Gmail over IMAP, or a folder of `.eml` files), keeps PDF attachments, stores them encrypted in S3 under their SHA-256 hash, and records every email so nothing is processed twice.
 2. **Invoice reader** (LLM). Extracts vendor, invoice number, date, PO, line items and totals into a Pydantic model. Validators check the arithmetic; if the numbers do not add up, the error is sent back and the model corrects itself. Scanned PDFs fall back to vision. Dates are returned as printed and parsed in code, with ambiguous `03/11/2026`-style dates flagged.
 3. **TREX validator** (SQL tools, no LLM). Matches the vendor (exact, email domain, fuzzy), the PO (number, email-subject hint, or content scoring when no PO is printed), checks for duplicates and re-issues, and reads line-level receiving status.
 4. **Anomaly check.** Rules flag price over tolerance, quantities billed above received, lines not on the PO, currency mismatches and future dates. A statistical check and a pgvector similarity search over the vendor's invoice history flag unusual amounts. The LLM only writes a short explanation of the evidence for the clerk.
+
+5. **Poller** (plain SQL, no LLM). Finds parked invoices whose PO has become fully received and resumes exactly those threads. It also raises near-due and early-payment-discount alerts, written to a notifications table (and Slack, if configured).
+6. **Human approval.** The clerk approves, rejects or holds each invoice, or resolves an exception by picking a suggested vendor or PO. Blocking anomalies need a written override reason, enforced in the agent, not only the UI. Approved invoices are attached in the mock TREX and every decision lands in an audit log.
+7. **Payment hand-off.** Approved invoices can be exported as an ISO 20022 `pain.001.001.03` file, validated against the official XSD. Building the file moves no money; a person uploads it to the bank.
 
 Each invoice runs in its **own LangGraph thread** (`invoice-<sha256>`), checkpointed to Postgres after every step. A crash mid-run resumes from the last checkpoint without paying for extraction again.
 
@@ -66,7 +71,9 @@ Each invoice runs in its **own LangGraph thread** (`invoice-<sha256>`), checkpoi
 | Data | Supabase Postgres, pgvector (HNSW), fastembed (`bge-small-en-v1.5`) |
 | Documents | pdfplumber, PyMuPDF, reportlab (synthetic invoices) |
 | Cloud | AWS S3 (`ca-central-1`) |
-| UI | Streamlit operator workbench |
+| API and UI | FastAPI (`/api/v1`, API-key auth), Streamlit operator workbench |
+| Payments | ISO 20022 `pain.001.001.03`, validated against the official XSD |
+| Alerts | Notifications table, optional Slack webhook |
 | AI-assisted development | Claude Code with a project `CLAUDE.md`, plan mode, and reviewed diffs |
 
 ## Synthetic dataset
@@ -79,13 +86,14 @@ A receiving simulator (`data_gen.simulate --day`) moves the calendar forward to 
 
 ## Results
 
-Measured on the synthetic eval set. *(Numbers to be added after the full eval run.)*
+Measured on the 50-invoice synthetic eval set with `evals/outcome_check.py`, which compares every invoice with its ground-truth outcome as of a given demo date. It counts human decisions (approved, rejected) as correct outcomes, scores exact duplicates by the duplicate email itself, requires the correct PO for invoices matched without a printed PO number, scores anomaly scenarios on the expected flag code, and lists false-positive flags separately. *(Final numbers to be added after the full eval run.)*
 
 | Metric | Result |
 | --- | --- |
-| Field-level extraction accuracy | _TBD_ |
 | Correct agent outcome (status) | _TBD_ |
+| False-positive anomaly flags | _TBD_ |
 | Duplicate detection rate | _TBD_ |
+| Field-level extraction accuracy | _TBD_ |
 | Average cost per invoice | _TBD_ |
 
 ## Quickstart
@@ -109,13 +117,21 @@ uv run python -m ap_agent.embeddings --backfill                              # e
 uv run python -m ap_agent.mail.watch --source local --path sample_inbox/eml  # intake to S3
 uv run python -m ap_agent.extract --pending                                  # LLM extraction (cached)
 uv run python -m ap_agent.graph.run --pending                                # validate, park, flag
-uv run streamlit run dashboard/app.py                                        # operator workbench
+uv run uvicorn ap_agent.api.main:app --reload                               # API (set API_KEY in .env)
+uv run streamlit run dashboard/app.py                                        # operator workbench (calls the API)
+```
+
+The API's docs are at `http://127.0.0.1:8000/docs`; every `/api/v1` route needs the `X-API-Key` header. Approved invoices can be exported as a schema-valid ISO 20022 `pain.001.001.03` file (fake bank details) from the dashboard's Payments page or with:
+
+```bash
+uv run python -m ap_agent.eft.build_pain001 --out payments.xml
 ```
 
 Replay the partial-delivery story and inspect a thread:
 
 ```bash
-uv run python -m data_gen.simulate --day 2026-11-16
+uv run python -m data_gen.simulate --day 2026-11-16                          # deliveries arrive
+uv run python -m ap_agent.poller --once                                      # wake parked invoices
 uv run python -m ap_agent.graph.run --thread invoice-<sha256>
 uv run python -m ap_agent.graph.run --resume invoice-<sha256>
 ```
@@ -123,7 +139,7 @@ uv run python -m ap_agent.graph.run --resume invoice-<sha256>
 Check outcomes against the answer key:
 
 ```bash
-uv run python -m evals.outcome_check --split dev
+uv run python -m evals.outcome_check --split eval --as-of 2026-11-16
 ```
 
 ## Tests
@@ -143,8 +159,13 @@ src/ap_agent/
   extract/     PDF reader, normalisation, extraction cache
   tools/       vendor, PO, duplicate, receipt, pricing, terms, anomaly tools
   graph/       LangGraph state, nodes, routing, checkpointer, runner
+  api/         FastAPI app: queue reads, decisions (Command(resume=...)), pain.001 export
+  eft/         ISO 20022 pain.001.001.03 builder, validated against the official XSD
+  poller.py    resumes parked invoices, near-due and discount alerts
+  notify.py    notifications table and optional Slack
+  decisions.py the only path for human decisions (resumes threads)
   embeddings.py, llm.py, models.py, config.py, ui_queries.py
-dashboard/     Streamlit workbench (all data access via ui_queries.py)
+dashboard/     Streamlit workbench (queue and decisions via the API, browse pages via ui_queries.py)
 data_gen/      synthetic data, invoice PDFs, emails, receiving simulator
 db/migrations/ numbered SQL migrations (trex, agent, langgraph schemas)
 evals/         ground truth and outcome checks
@@ -159,9 +180,9 @@ tests/         unit and integration tests
 - [x] LLM extraction with structured outputs, self-correction and vision fallback
 - [x] LangGraph agent with Postgres checkpoints, parking, exceptions and crash recovery
 - [x] Rule-based anomaly detection with pgvector similarity and LLM explanations
-- [ ] Poller that resumes parked invoices when POs are fully received, with near-due alerts
-- [ ] Approval queue in the UI (approve, reject, hold, resolve exceptions)
-- [ ] FastAPI layer and ISO 20022 (pain.001) payment-file hand-off
+- [x] Poller that resumes parked invoices when POs are fully received, with near-due alerts
+- [x] Approval queue in the UI (approve, reject, hold, resolve exceptions)
+- [x] FastAPI layer and ISO 20022 (pain.001) payment-file hand-off
 - [ ] Full eval report: extraction accuracy, outcome accuracy, cost, model comparison
 - [ ] Deployment on AWS ECS Fargate with Terraform and GitHub Actions (OIDC)
 
