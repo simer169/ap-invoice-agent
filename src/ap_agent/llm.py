@@ -2,19 +2,29 @@
 
 OpenAI SDK pointed at OpenRouter, wrapped with instructor for validated structured output.
 Token usage, cost and retry count are captured per call via `track_usage()`.
+
+Call sites use `llm_call(node, model)`: `track_usage()` plus, when the LANGFUSE keys are set, a
+Langfuse span around the call. Without keys Langfuse is never imported and nothing is sent.
+A tracing problem is logged and never fails the LLM call.
 """
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import instructor
-from openai import OpenAI
+from openai import DefaultHttpxClient, OpenAI
 
-from ap_agent.config import get_settings
+from ap_agent.config import get_langfuse_config, get_settings
+
+if TYPE_CHECKING:
+    import httpx2  # the HTTP library openai>=3 is built on (not httpx)
+
+log = logging.getLogger(__name__)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TIMEOUT_SECONDS = 60.0
@@ -35,7 +45,8 @@ class LLMUsage:
     tokens_out: int = 0
     cost_usd: float | None = None  # None when OpenRouter did not return a cost
     attempts: int = 0
-    failed_attempts: int = 0
+    failed_attempts: int = 0  # responses that failed validation
+    http_retries: int = 0  # requests the OpenAI SDK re-sent after an HTTP or network error
 
     @property
     def retries(self) -> int:
@@ -82,11 +93,157 @@ def _on_parse_error(_error: Exception) -> None:
         usage.failed_attempts += 1
 
 
+def _on_request(request: "httpx2.Request") -> None:
+    """The SDK retries inside one call; this header is the only sign of it."""
+    usage = _current.get()
+    if usage is not None and request.headers.get("x-stainless-retry-count", "0") != "0":
+        usage.http_retries += 1
+
+
+# ------------------------------------------------------------------------------------- tracing
+Split = Literal["dev", "eval"]
+
+_session: ContextVar[str | None] = ContextVar("trace_session", default=None)
+_split: ContextVar[Split | None] = ContextVar("trace_split", default=None)
+
+
+@contextmanager
+def trace_session(thread_id: str) -> Iterator[None]:
+    """Group the LLM calls made inside the block under this LangGraph thread id."""
+    token = _session.set(thread_id)
+    try:
+        yield
+    finally:
+        _session.reset(token)
+
+
+@contextmanager
+def trace_split(split: Split) -> Iterator[None]:
+    """Tag the LLM calls made inside the block with the eval split (for eval runners)."""
+    token = _split.set(split)
+    try:
+        yield
+    finally:
+        _split.reset(token)
+
+
+@lru_cache
+def _langfuse() -> Any | None:
+    """The Langfuse client, or None when tracing is off."""
+    cfg = get_langfuse_config()
+    if cfg is None:
+        return None
+    try:
+        from langfuse import Langfuse
+
+        client = Langfuse(
+            public_key=cfg.public_key.get_secret_value(),
+            secret_key=cfg.secret_key.get_secret_value(),
+            base_url=cfg.host,
+        )
+        # Patches the OpenAI SDK for the whole process, so only once the client exists.
+        import langfuse.openai  # noqa: F401
+    except Exception as exc:  # noqa: BLE001 - tracing is optional
+        log.warning("Langfuse tracing disabled: %s", type(exc).__name__)
+        return None
+    return client
+
+
+@contextmanager
+def _span(client: Any, node: str, model: str) -> Iterator[Any]:
+    from langfuse import propagate_attributes
+
+    tags = [f"node:{node}", f"model:{model}"]
+    if split := _split.get():
+        tags.append(f"split:{split}")
+    with (
+        propagate_attributes(session_id=_session.get(), tags=tags, trace_name=node),
+        client.start_as_current_observation(name=node, as_type="span") as span,
+    ):
+        yield span
+
+
+def _finish_span(span: Any, usage: LLMUsage, error: BaseException | None) -> None:
+    retried = usage.retries or usage.failed_attempts or usage.http_retries
+    if error is not None:
+        level, message = "ERROR", type(error).__name__
+    elif retried:
+        level, message = "WARNING", "succeeded after a retry"
+    else:
+        level, message = "DEFAULT", None
+    span.update(
+        level=level,
+        status_message=message,
+        metadata={
+            "attempts": usage.attempts,
+            "validation_failures": usage.failed_attempts,
+            "http_retries": usage.http_retries,
+            "cost_usd": usage.cost_usd,
+        },
+    )
+
+
+@contextmanager
+def llm_call(node: str, model: str) -> Iterator[LLMUsage]:
+    """`track_usage()` for one LLM call, traced to Langfuse when it is configured."""
+    with track_usage() as usage:
+        client = _langfuse()
+        if client is None:
+            yield usage
+            return
+        cm = _span(client, node, model)
+        span: Any | None = None
+        try:
+            span = cm.__enter__()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Langfuse span not started: %s", type(exc).__name__)
+        error: BaseException | None = None
+        try:
+            yield usage
+        except BaseException as exc:
+            error = exc
+            raise
+        finally:
+            if span is not None:
+                try:
+                    try:
+                        _finish_span(span, usage, error)
+                    finally:
+                        cm.__exit__(None, None, None)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Langfuse span not finished: %s", type(exc).__name__)
+
+
+def flush_traces() -> None:
+    """Send buffered traces; call at the end of CLI commands. Safe when tracing is off."""
+    if not _langfuse.cache_info().currsize:
+        return  # tracing was never set up, so there is nothing to send
+    client = _langfuse()
+    if client is None:
+        return
+    try:
+        client.flush()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Langfuse flush failed: %s", type(exc).__name__)
+
+
+# -------------------------------------------------------------------------------------- client
 def build_client(
-    api_key: str, mode: instructor.Mode = LLM_MODE, base_url: str = OPENROUTER_BASE_URL
+    api_key: str,
+    mode: instructor.Mode = LLM_MODE,
+    base_url: str = OPENROUTER_BASE_URL,
+    transport: "httpx2.BaseTransport | None" = None,
 ) -> instructor.Instructor:
+    """`transport` replaces the network in tests."""
+    _langfuse()  # must patch the SDK first: instructor keeps the `create` method it sees here
+    http_client = DefaultHttpxClient(
+        transport=transport, timeout=TIMEOUT_SECONDS, event_hooks={"request": [_on_request]}
+    )
     client = instructor.from_openai(
-        OpenAI(base_url=base_url, api_key=api_key, timeout=TIMEOUT_SECONDS), mode=mode
+        OpenAI(
+            base_url=base_url, api_key=api_key, timeout=TIMEOUT_SECONDS, http_client=http_client
+        ),
+        mode=mode,
     )
     client.on("completion:response", _on_response)
     client.on("parse:error", _on_parse_error)

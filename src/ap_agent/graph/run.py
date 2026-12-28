@@ -19,6 +19,7 @@ from ap_agent.graph.runner import (
     run_thread,
     summarize,
 )
+from ap_agent.llm import flush_traces
 
 _COLS = ("thread", "vendor", "invoice #", "PO", "status", "reasons")
 
@@ -66,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
             return _show(graph, args.thread)
     finally:
         pool.close()
+        flush_traces()
     return 0
 
 

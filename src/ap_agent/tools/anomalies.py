@@ -327,7 +327,7 @@ def llm_explain(context: dict[str, Any]) -> ExplainResult:
     from pydantic import ValidationInfo, field_validator
 
     from ap_agent.config import get_settings
-    from ap_agent.llm import USAGE_EXTRA_BODY, get_client, track_usage
+    from ap_agent.llm import USAGE_EXTRA_BODY, get_client, llm_call
 
     class Explanation(BaseModel):
         text: str = Field(description="1-3 plain-English sentences for the AP clerk")
@@ -341,7 +341,7 @@ def llm_explain(context: dict[str, Any]) -> ExplainResult:
             return v
 
     model = get_settings().STRONG_MODEL
-    with track_usage() as usage:
+    with llm_call("anomaly_check", model) as usage:
         result = get_client().chat.completions.create(
             model=model,
             response_model=Explanation,
@@ -485,7 +485,10 @@ def check_anomalies(
         key = _flags_hash(report)
         text = _cached_explanation(conn, thread_id, key)
         if text is None:
-            res = explain(_explain_context(invoice, vendor_name, report))
+            from ap_agent.llm import trace_session
+
+            with trace_session(thread_id):
+                res = explain(_explain_context(invoice, vendor_name, report))
             _store_explanation(conn, thread_id, key, res)
             text = res.text
         report.explanation = text

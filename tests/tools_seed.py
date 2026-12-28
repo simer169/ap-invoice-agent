@@ -21,7 +21,7 @@ DATABASE_URL = get_database_url()
 
 integration = [
     pytest.mark.integration,
-    pytest.mark.skipif(DATABASE_URL is None, reason="DATABASE_URL not set"),
+    pytest.mark.skipif(DATABASE_URL is None, reason="TEST_DATABASE_URL not set"),
 ]
 
 # (part_no, description, qty_ordered, unit_price)
