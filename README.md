@@ -163,9 +163,9 @@ uv run python scripts/prepare_demo.py --apply    # lists what it would reset, as
 
 `--apply` works only on the invoices that are not ready. It reuses the saved AI results with the OpenRouter key switched off, so it costs nothing. An invoice that a person has approved, rejected or held is never reset, so make live decisions on other invoices. With `DEMO_MODE=true` in `.env`, the approval queue has a **Demo invoices** switch that shows only these five.
 
-<!-- Screenshot placeholder: save the picture as docs/agent-activity.png and replace the next line with
-![Agent activity page](docs/agent-activity.png) -->
-*Screenshot to be added: the Agent activity page of INV-36115.*
+[![Agent activity page of INV-36115: the path through the graph and the first steps](docs/agent-activity-top.png)](docs/agent-activity.png)
+
+*INV-36115 was parked, then resumed when the last goods arrived. Click the picture to see all 13 steps.*
 
 ### Two-minute script
 
