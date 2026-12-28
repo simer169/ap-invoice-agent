@@ -160,7 +160,7 @@ def _warnings(graph: Any, thread_id: str) -> list[str]:
     return [_ANOMALY_PREFIX.sub("", str(r)) for r in values.get("reasons") or []]
 
 
-def _resume_one(
+def resume_one(
     graph: Any, conn: psycopg.Connection[Any], row: ParkedRow, now: datetime, notifier: Notifier
 ) -> bool:
     """Resume one thread. True when it left WAITING (and the user was notified)."""
@@ -203,7 +203,7 @@ def run_once(
 
     for row in find_received(conn):
         try:
-            if _resume_one(graph, conn, row, now, notifier):
+            if resume_one(graph, conn, row, now, notifier):
                 counts.resumed += 1
         except Exception as exc:  # noqa: BLE001
             counts.errors += 1

@@ -1,6 +1,7 @@
 """HTTP client for the AP API. The approval queue, decisions, notifications and payment files
 go through here only. The key is sent in the X-API-Key header and never displayed."""
 
+import re
 from datetime import date
 from typing import Any
 
@@ -8,6 +9,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from ap_agent import ui_queries as q
+from ap_agent.activity import InvoiceActivity
 from ap_agent.api.schemas import DecisionResponse, InvoiceDetail, NotificationList
 from ap_agent.config import get_api_key, get_api_url
 
@@ -50,6 +52,8 @@ def _request(method: str, path: str, **kwargs: Any) -> httpx.Response:
     return r
 
 
+_THREAD_ID = re.compile(r"invoice-[0-9A-Za-z]{1,190}")
+
 _cards = TypeAdapter(list[q.ApprovalCard])
 _vendors = TypeAdapter(list[q.VendorOption])
 _payable = TypeAdapter(list[q.PayableInvoice])
@@ -65,6 +69,14 @@ def invoices(tab: q.Tab) -> list[q.ApprovalCard]:
 
 def invoice(thread_id: str) -> InvoiceDetail:
     return InvoiceDetail.model_validate(_request("GET", f"/api/v1/invoices/{thread_id}").json())
+
+
+def activity(thread_id: str) -> InvoiceActivity:
+    """The saved timeline of one invoice. The id comes from the page URL, so check it first."""
+    if not _THREAD_ID.fullmatch(thread_id):
+        raise ApiError(404, "not a valid invoice id")
+    r = _request("GET", f"/api/v1/invoices/{thread_id}/activity")
+    return InvoiceActivity.model_validate(r.json())
 
 
 def decide(thread_id: str, decision: dict[str, Any]) -> DecisionResponse:

@@ -23,6 +23,7 @@ from langgraph.types import interrupt
 from ap_agent.graph.decision_rules import PauseKind, validate_decision
 from ap_agent.graph.deps import AttachError, Deps, ExtractionError
 from ap_agent.graph.state import RESET, InvoiceState
+from ap_agent.graph.tool_log import tool_context
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,8 @@ def make_nodes(deps: Deps) -> dict[str, NodeFn]:
         """Wrap a body: add the history line, write the audit row, honour AP_CRASH_AFTER."""
 
         def run(state: InvoiceState) -> Update:
-            update, note = body(state)
+            with tool_context(state["thread_id"], name):
+                update, note = body(state)
             update["history"] = [f"{name}: {note}"]
             deps.audit(state["thread_id"], f"NODE_{name}", {"note": note})
             if os.environ.get(CRASH_ENV) == name:  # dev only: demo crash + resume

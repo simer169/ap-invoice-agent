@@ -1,8 +1,8 @@
 """Reset the agent's run state so the graph can be rerun from scratch.
 
-Deletes LangGraph checkpoints (schema langgraph), agent.parked_invoices and the graph's audit rows
-(after confirmation). Keeps processed_emails, extractions and the RUN_REQUESTED rows, so
-`python -m ap_agent.graph.run --pending` reprocesses every invoice without new LLM spend.
+Deletes LangGraph checkpoints (schema langgraph), agent.parked_invoices, agent.tool_calls and the
+graph's audit rows (after confirmation). Keeps processed_emails, extractions and the RUN_REQUESTED
+rows, so `python -m ap_agent.graph.run --pending` reprocesses every invoice without new LLM spend.
 """
 
 import argparse
@@ -44,6 +44,11 @@ def main() -> int:
         print(
             f"agent.parked_invoices rows to delete: {_count(conn, 'SELECT count(*) FROM agent.parked_invoices')}"
         )
+        has_tool_calls = conn.execute("SELECT to_regclass('agent.tool_calls')").fetchone()[0]  # type: ignore[index]
+        if has_tool_calls:  # absent until migration 012 has run
+            print(
+                f"agent.tool_calls rows to delete: {_count(conn, 'SELECT count(*) FROM agent.tool_calls')}"
+            )
         n_audit = conn.execute(
             "SELECT count(*) FROM agent.audit_log WHERE actor = %s", (ACTOR,)
         ).fetchone()
@@ -56,6 +61,8 @@ def main() -> int:
             for t in present:
                 conn.execute(f"DELETE FROM langgraph.{t}")  # type: ignore[arg-type]
             conn.execute("DELETE FROM agent.parked_invoices")
+            if has_tool_calls:
+                conn.execute("DELETE FROM agent.tool_calls")
             conn.execute("DELETE FROM agent.audit_log WHERE actor = %s", (ACTOR,))
     print("Done. processed_emails, extractions and RUN_REQUESTED rows were kept.")
     return 0

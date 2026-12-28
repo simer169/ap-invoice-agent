@@ -1,7 +1,7 @@
 """Everything the graph nodes need from the outside world, as plain callables.
 
 Nodes only see `Deps`, so tests swap in fakes (no DB, no LLM, no S3). `prod_deps` wires the real
-tools. All values crossing this boundary are JSON-safe dicts.
+tools and records their calls (tool_log). All values crossing this boundary are JSON-safe dicts.
 """
 
 from collections.abc import Callable, Iterator
@@ -15,6 +15,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from ap_agent.graph.state import InvoiceState
+from ap_agent.graph.tool_log import db_sink, record_tools
 from ap_agent.models import ExtractedInvoice
 
 ACTOR = "invoice_graph"
@@ -26,7 +27,8 @@ class ExtractionError(Exception):
 
 @dataclass
 class Deps:
-    # content_hash, s3_key, received_date -> {"invoice": <ExtractedInvoice dump>, "date_ambiguous"}
+    # content_hash, s3_key, received_date -> {"invoice": <ExtractedInvoice dump>, "date_ambiguous",
+    # "cached"}
     extract: Callable[[str, str, date | None], dict[str, Any]]
     # vendor_name, from_address -> VendorMatch dump
     find_vendor: Callable[[str, str | None], dict[str, Any]]
@@ -137,6 +139,7 @@ def prod_deps(url: str) -> Deps:
         return {
             "invoice": res.invoice.model_dump(mode="json"),
             "date_ambiguous": res.date_ambiguous,
+            "cached": res.cached,  # for the tool log only; the node does not store it
         }
 
     def _vendor(name: str, sender: str | None) -> dict[str, Any]:
@@ -298,7 +301,7 @@ def prod_deps(url: str) -> Deps:
                 },
             )
 
-    return Deps(
+    deps = Deps(
         extract=extract,
         find_vendor=_vendor,
         check_duplicate=_dup,
@@ -315,3 +318,4 @@ def prod_deps(url: str) -> Deps:
         attach_invoice=_attach,
         record_decision=_record_decision,
     )
+    return record_tools(deps, db_sink(url))

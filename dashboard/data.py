@@ -134,6 +134,19 @@ def demo_today() -> date | None:
     return DEMO_TODAY
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def demo_stories() -> dict[str, str]:
+    """thread_id -> story title of the demo invoices. Empty outside demo mode."""
+    if not demo_mode():
+        return {}
+    from data_gen.stars import load_stars
+
+    try:
+        return {s.thread_id: s.title for s in load_stars()}
+    except (OSError, ValueError):  # no dataset, or another seed: there is nothing to filter
+        return {}
+
+
 def simulate_day(day: date) -> list[str]:
     """Dev only (DEMO_MODE): apply scheduled deliveries up to `day`. The one writing path."""
     if not demo_mode():

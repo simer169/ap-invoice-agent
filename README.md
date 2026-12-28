@@ -143,6 +143,45 @@ Check outcomes against the answer key:
 uv run python -m evals.outcome_check --split eval --as-of 2026-11-16
 ```
 
+## Demo
+
+Five invoices tell the whole story:
+
+| Story | Invoice | Where it is |
+| --- | --- | --- |
+| Clean invoice | Wolfe Precision Bearings INV-36086 | Ready for approval |
+| Parked, then resumed | Wolfe Precision Bearings INV-36115 | Ready for approval |
+| Price above the PO | Robinson Bearing Co 10114 | Ready for approval |
+| Re-issued invoice | Henderson Valve Works HE-26-0286 | Exceptions |
+| Unknown vendor | Fischer Coupling Industries INV-12787 | Exceptions |
+
+Check that they are ready and print a link to each one:
+
+```bash
+uv run python scripts/prepare_demo.py            # check only, changes nothing
+uv run python scripts/prepare_demo.py --apply    # lists what it would reset, asks, then reprocesses
+```
+
+`--apply` works only on the invoices that are not ready. It reuses the saved AI results with the OpenRouter key switched off, so it costs nothing. An invoice that a person has approved, rejected or held is never reset, so make live decisions on other invoices. With `DEMO_MODE=true` in `.env`, the approval queue has a **Demo invoices** switch that shows only these five.
+
+[![Agent activity page of INV-36115: the path through the graph and the first steps](docs/agent-activity-top.png)](docs/agent-activity.png)
+
+*INV-36115 was parked, then resumed when the last goods arrived. Click the picture to see all 13 steps.*
+
+### Two-minute script
+
+Start the API and the dashboard, switch on **Demo invoices**, and open each invoice with its **Agent activity** button.
+
+| Time | Show | Say |
+| --- | --- | --- |
+| 0:00 | Approval queue | "Suppliers email PDF invoices. This agent reads them, checks them against purchasing, and a person decides. All data here is fake." |
+| 0:15 | INV-36086, press **Replay** | "A clean invoice. AI reads the PDF. After that, plain SQL and code find the vendor, the order and the goods received." |
+| 0:40 | INV-36115 | "The goods had not all arrived, so the invoice parked itself. When the last delivery came in, it woke up and carried on from where it stopped." |
+| 1:05 | 10114 | "One line costs 4.94% more than the order. A fixed rule raised the flag. AI only wrote the explanation." |
+| 1:25 | HE-26-0286 | "The same invoice number arrived again as a different PDF. It is stopped before it can be paid twice." |
+| 1:40 | INV-12787 | "This vendor is not in the system. The agent does not guess. It asks a person." |
+| 1:50 | Back to the queue, point at **Approve** | "Nothing is paid without a person, and every step is recorded." |
+
 ## LLM tracing (optional)
 
 Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env` to trace extraction and anomaly-explanation calls to Langfuse: prompt, output, tokens, cost, latency, failures and retries. The session is the LangGraph thread id (`invoice-<sha256>`), with tags for node, model and eval split. Traces include the invoice text and scanned page images (synthetic data here). With blank keys nothing is sent.
