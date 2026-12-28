@@ -27,7 +27,8 @@ class ExtractionError(Exception):
 
 @dataclass
 class Deps:
-    # content_hash, s3_key, received_date -> {"invoice": <ExtractedInvoice dump>, "date_ambiguous"}
+    # content_hash, s3_key, received_date -> {"invoice": <ExtractedInvoice dump>, "date_ambiguous",
+    # "cached"}
     extract: Callable[[str, str, date | None], dict[str, Any]]
     # vendor_name, from_address -> VendorMatch dump
     find_vendor: Callable[[str, str | None], dict[str, Any]]
@@ -138,6 +139,7 @@ def prod_deps(url: str) -> Deps:
         return {
             "invoice": res.invoice.model_dump(mode="json"),
             "date_ambiguous": res.date_ambiguous,
+            "cached": res.cached,  # for the tool log only; the node does not store it
         }
 
     def _vendor(name: str, sender: str | None) -> dict[str, Any]:

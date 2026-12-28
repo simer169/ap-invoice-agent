@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 import psycopg
+from psycopg.rows import dict_row
 from pydantic import BaseModel
 
 from ap_agent.extract.normalize import DateOrder
@@ -766,3 +767,97 @@ def presigned_pdf_url(s3_key: str, expires: int = 600) -> str:
     from ap_agent.mail.storage import default_storage
 
     return default_storage().presigned_url(s3_key, expires=expires)
+
+
+# --- activity timeline -----------------------------------------------------------------------
+
+
+class AuditEvent(BaseModel):
+    id: int
+    at: datetime
+    actor: str
+    action: str
+    details: dict[str, Any]
+
+
+class ToolCallRow(BaseModel):
+    node: str
+    tool: str
+    status: str
+    input: Any = None
+    output: Any = None
+    error: str | None = None
+    duration_ms: int
+    started_at: datetime
+
+
+class ExtractionMeta(BaseModel):
+    model: str
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float | None
+    retries: int
+    created_at: datetime
+
+
+class ExplanationMeta(BaseModel):
+    explanation: str
+    model: str
+    tokens_in: int | None
+    tokens_out: int | None
+    cost_usd: float | None
+    created_at: datetime
+
+
+class GoodsReceipt(BaseModel):
+    rr_number: str
+    received_at: datetime
+
+
+class ActivityRows(BaseModel):
+    """What the database knows about one thread, besides its LangGraph checkpoints."""
+
+    audits: list[AuditEvent] = []
+    tool_calls: list[ToolCallRow] = []
+    extraction: ExtractionMeta | None = None
+    explanation: ExplanationMeta | None = None
+    receipts: list[GoodsReceipt] = []
+
+
+def activity_rows(
+    conn: psycopg.Connection[Any], thread_id: str, po_id: int | None = None
+) -> ActivityRows:
+    with conn.cursor(row_factory=dict_row) as cur:
+        audits = cur.execute(
+            "SELECT id, at, actor, action, details FROM agent.audit_log WHERE ref = %s ORDER BY id",
+            (thread_id,),
+        ).fetchall()
+        calls = cur.execute(
+            "SELECT node, tool, status, input, output, error, duration_ms, started_at "
+            "FROM agent.tool_calls WHERE thread_id = %s ORDER BY started_at, id",
+            (thread_id,),
+        ).fetchall()
+        extraction = cur.execute(
+            "SELECT model, tokens_in, tokens_out, cost_usd, retries, created_at "
+            "FROM agent.extractions WHERE content_hash = %s",
+            (thread_id.removeprefix("invoice-"),),
+        ).fetchone()
+        explanation = cur.execute(
+            "SELECT explanation, model, tokens_in, tokens_out, cost_usd, created_at "
+            "FROM agent.anomaly_explanations WHERE thread_id = %s",
+            (thread_id,),
+        ).fetchone()
+        receipts = cur.execute(
+            "SELECT rr_number, received_at FROM trex.receiving_reports WHERE po_id = %s "
+            "ORDER BY received_at, id",
+            (po_id,),
+        ).fetchall()
+    return ActivityRows.model_validate(
+        {
+            "audits": audits,
+            "tool_calls": calls,
+            "extraction": extraction,
+            "explanation": explanation,
+            "receipts": receipts,
+        }
+    )

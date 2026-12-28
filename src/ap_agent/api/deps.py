@@ -2,11 +2,12 @@
 
 from collections.abc import Callable, Iterator
 from datetime import date
-from typing import Any
+from typing import Annotated, Any
 
 import psycopg
-from fastapi import HTTPException, status
+from fastapi import Depends, HTTPException, status
 
+from ap_agent.activity import GraphReader
 from ap_agent.config import get_ui_database_url
 from ap_agent.graph.runner import Graph
 
@@ -26,6 +27,11 @@ def graph() -> Graph:
     from ap_agent.decisions import default_graph
 
     return default_graph()
+
+
+def graph_reader(g: Annotated[Graph, Depends(graph)]) -> GraphReader:
+    """Checkpoints and drawing only: a route with this cannot run or resume the graph."""
+    return GraphReader(g)
 
 
 def today() -> date:

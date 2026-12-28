@@ -13,6 +13,7 @@ import psycopg
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Response, status
 
 from ap_agent import ui_queries as q
+from ap_agent.activity import GraphReader, InvoiceActivity, build_activity
 from ap_agent.api import deps
 from ap_agent.api.auth import require_api_key
 from ap_agent.api.schemas import (
@@ -91,6 +92,27 @@ def get_invoice(
         pdf_url=url,
         pdf_error=error,
     )
+
+
+@api.get(
+    "/invoices/{thread_id}/activity",
+    response_model=InvoiceActivity,
+    tags=["queue"],
+    responses={404: {"description": "Unknown thread"}},
+)
+def invoice_activity(
+    thread_id: ThreadId,
+    conn: Conn,
+    reader: Annotated[GraphReader, Depends(deps.graph_reader)],
+) -> InvoiceActivity:
+    """Everything that happened to one invoice, in order. Read-only: never runs the graph."""
+    checkpoints = reader.checkpoints(thread_id)
+    po = (checkpoints[-1].values.get("po") if checkpoints else None) or {}
+    rows = q.activity_rows(conn, thread_id, po.get("po_id"))
+    activity = build_activity(thread_id, checkpoints, rows, reader)
+    if activity is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown invoice {thread_id}")
+    return activity
 
 
 @api.post(
