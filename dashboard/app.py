@@ -274,6 +274,18 @@ def _pdf(detail: InvoiceDetail) -> None:
         st.caption("No PDF stored for this invoice.")
 
 
+def _open_activity(thread_id: str) -> None:
+    st.switch_page(ACTIVITY, query_params={"thread_id": thread_id})
+
+
+def _activity_clicked(key: str, thread_ids: list[str]) -> None:
+    """Remember which invoice was clicked. `thread_ids` are the rows the user saw, so a table
+    that was reloaded in the meantime can't open another invoice."""
+    click = st.session_state.get(key)
+    if click and click["row"] < len(thread_ids):
+        st.session_state["open_activity"] = thread_ids[click["row"]]
+
+
 def _detail_view(thread_id: str) -> None:
     try:
         detail = _detail(thread_id)
@@ -282,7 +294,12 @@ def _detail_view(thread_id: str) -> None:
         return
     card = detail.card
     with st.container(border=True):
-        st.subheader(f"{card.vendor_name or 'Unknown vendor'} · {card.invoice_number or '(no #)'}")
+        title, action = st.columns([4, 1], vertical_alignment="center")
+        title.subheader(
+            f"{card.vendor_name or 'Unknown vendor'} · {card.invoice_number or '(no #)'}"
+        )
+        if action.button("Agent activity", icon=":material/timeline:", key=f"act-{thread_id}"):
+            _open_activity(thread_id)
         c = st.columns(4)
         c[0].metric("PO", card.po_number or "-")
         c[1].metric("Total", _money(card.total, card.currency))
@@ -323,23 +340,38 @@ def _grid(tab: q.Tab, cards: list[q.ApprovalCard]) -> str | None:
                 "Due": _due(c),
                 "Flags": " ".join(f.code for f in c.flags),
                 "Status": c.status,
+                "Activity": "Agent activity",
             }
             for c in cards
         ]
     )
+    version = st.session_state.get("grid_version", 0)
+    click_key = f"activity-{tab}-{version}"
     event = st.dataframe(
         df,
         hide_index=True,
         width="stretch",
         on_select="rerun",
         selection_mode="single-row",
-        key=f"grid-{tab}-{st.session_state.get('grid_version', 0)}",
+        key=f"grid-{tab}-{version}",
+        column_config={
+            "Activity": st.column_config.ButtonColumn(
+                "Activity",
+                help="What the agent did with this invoice, step by step",
+                on_click=_activity_clicked,
+                args=(click_key, [c.thread_id for c in cards]),
+                key=click_key,
+            )
+        },
     )
     rows = event.selection.rows
     return cards[rows[0]].thread_id if rows and rows[0] < len(cards) else None
 
 
 def queue_page() -> None:
+    clicked = st.session_state.pop("open_activity", None)
+    if clicked:
+        _open_activity(clicked)
     st.header("Approval queue")
     if not _acting_as():
         st.warning("Enter your name under 'Acting as' in the sidebar before deciding anything.")
@@ -434,8 +466,19 @@ def payments_page() -> None:
         )
 
 
+QUEUE = st.Page(queue_page, title="Approval queue", icon=":material/fact_check:", default=True)
+# Opened for one invoice (/activity?thread_id=...), so it is not in the menu.
+ACTIVITY = st.Page(
+    "pages_/activity.py",
+    title="Agent activity",
+    icon=":material/timeline:",
+    url_path="activity",
+    visibility="hidden",
+)
+st.session_state["queue_page"] = QUEUE  # for the Back button
 pages = [
-    st.Page(queue_page, title="Approval queue", icon=":material/fact_check:", default=True),
+    QUEUE,
+    ACTIVITY,
     st.Page(payments_page, title="Payments", icon=":material/payments:", url_path="payments"),
     st.Page("pages_/inbox.py", title="Inbox", icon=":material/inbox:"),
     st.Page("pages_/invoices.py", title="Invoices", icon=":material/receipt_long:"),

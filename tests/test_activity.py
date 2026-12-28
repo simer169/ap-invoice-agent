@@ -17,7 +17,7 @@ from langgraph.types import Command
 from psycopg.types.json import Jsonb
 
 from ap_agent import ui_queries as q
-from ap_agent.activity import NOT_RECORDED
+from ap_agent.activity import NOT_RECORDED, GraphReader, build_activity
 from ap_agent.api import deps
 from ap_agent.api.auth import expected_api_key
 from ap_agent.api.main import app
@@ -25,6 +25,7 @@ from ap_agent.decisions import DecisionConflictError, DecisionError, submit_deci
 from ap_agent.graph.graph import build_graph
 from ap_agent.graph.runner import config_for, resume_thread, run_thread
 from ap_agent.graph.tool_log import ToolCall, record_tools
+from ap_agent.mail.watcher import ACTOR as WATCHER
 from graph_fakes import FakeWorld, initial_state
 from tools_seed import connect, integration
 
@@ -68,7 +69,7 @@ class Harness:
         )
         self.graph = build_graph(record_tools(wired, sink), InMemorySaver())
         email = {"received_at": "2026-11-02T10:00:00"}
-        self.audit("watcher", TID, "RUN_REQUESTED", {"s3_key": "raw/a.pdf", "email": email})
+        self.audit(WATCHER, TID, "RUN_REQUESTED", {"s3_key": "raw/a.pdf", "email": email})
 
     def audit(self, actor: str, tid: str, action: str, details: dict[str, Any]) -> None:
         self.rows.audits.append(
@@ -86,6 +87,9 @@ class Harness:
 
     def run(self, *resumes: dict[str, Any]) -> "Harness":
         run_thread(self.graph, initial_state(TID))
+        return self.run_more(*resumes)
+
+    def run_more(self, *resumes: dict[str, Any]) -> "Harness":
         for payload in resumes:
             self.graph.invoke(Command(resume=payload), config_for(TID))
         return self
@@ -142,6 +146,13 @@ def test_clean_invoice(get: Any) -> None:
     assert [s["node"] for s in body["steps"]] == CLEAN_PATH
     assert [s["seq"] for s in body["steps"]] == list(range(1, 11))
     assert body["status"] == "READY"
+    assert body["invoice"] == {
+        "vendor_name": "Acme Ltd",
+        "invoice_number": "INV-1",
+        "po_number": "PO-1",
+        "total": "113.00",
+        "currency": "CAD",
+    }
 
     by = {s["node"]: s["done_by"] for s in body["steps"]}
     assert by["extract"] == "ai" and by["validate_vendor"] == "code"
@@ -168,6 +179,25 @@ def test_clean_invoice(get: Any) -> None:
     assert nodes["park"]["used"] is False
     assert _used_edges(body)["ready", "human_review"] == 1
     assert body["steps"][-1]["status"] == "waiting"
+
+
+def test_a_lookup_is_never_listed_twice_when_steps_share_a_clock_tick() -> None:
+    world = FakeWorld()
+    world.fully_received = False
+    h = Harness(world).run()
+    world.fully_received = True
+    h.run_more(WOKEN)
+    reader = GraphReader(h.graph)
+    now = datetime.now(UTC)
+    cps = [replace(c, created_at=now) for c in reader.checkpoints(TID)]
+    for c in h.rows.tool_calls:
+        c.started_at = now
+    activity = build_activity(TID, cps, h.rows, reader)
+    assert activity
+    receipts = [s for s in activity.steps if s.node == "check_receipt"]
+    assert [c.output["fully_received"] for s in receipts for c in s.tool_calls] == [False, True]
+    assert [len(s.tool_calls) for s in receipts] == [1, 1]
+    assert sum(len(s.tool_calls) for s in activity.steps) == len(h.rows.tool_calls)
 
 
 def test_parked_then_resumed_then_approved(get: Any) -> None:
@@ -384,6 +414,7 @@ def test_unknown_thread_is_404_and_queued_one_is_not(get: Any, client: TestClien
     body = get(h).json()  # queued by the watcher, never run
     assert [s["title"] for s in body["steps"]] == ["Invoice received"]
     assert not any(n["used"] for n in body["graph"]["nodes"])
+    assert not any(body["invoice"].values())
     assert client.get(f"/api/v1/invoices/{TID}/activity").status_code == 401
 
 

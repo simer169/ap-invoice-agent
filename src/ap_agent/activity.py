@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Literal
 
@@ -147,9 +148,20 @@ class AiTotals(BaseModel):
     complete: bool  # False: at least one AI step has no recorded cost
 
 
+class InvoiceHeader(BaseModel):
+    """As read from the PDF. Empty when the invoice was not read yet, or could not be."""
+
+    vendor_name: str | None = None
+    invoice_number: str | None = None
+    po_number: str | None = None
+    total: Decimal | None = None
+    currency: str | None = None
+
+
 class InvoiceActivity(BaseModel):
     thread_id: str
     status: str
+    invoice: InvoiceHeader
     steps: list[ActivityStep]
     graph: GraphView
     business_dates: list[BusinessDate]
@@ -549,6 +561,32 @@ def _calls_between(
     ]
 
 
+def _claim_calls(
+    visits: list[_Visit], rows: ActivityRows, open_node: str | None, open_since: datetime
+) -> tuple[list[list[ToolCallRow]], list[ToolCallRow]]:
+    """Each run's calls, then those of the unfinished run. No call is ever listed twice.
+
+    Two runs of one node can share a clock tick, so both windows hold the same calls. A run calls
+    each tool once per attempt: a repeated tool that also fits the next run belongs to that one.
+    """
+    windows = [(v.node, v.before.created_at, v.after.created_at) for v in visits]
+    if open_node:
+        windows.append((open_node, open_since, None))
+    claimed: set[int] = set()
+    out: list[list[ToolCallRow]] = []
+    for i, (node, start, end) in enumerate(windows):
+        later = next((w[1] for w in windows[i + 1 :] if w[0] == node), None)
+        mine: list[ToolCallRow] = []
+        for c in _calls_between(rows, node, start, end):
+            repeated = any(c.tool == m.tool for m in mine)
+            if id(c) in claimed or (repeated and later is not None and c.started_at >= later):
+                continue
+            claimed.add(id(c))
+            mine.append(c)
+        out.append(mine)
+    return (out[:-1], out[-1]) if open_node else (out, [])
+
+
 def _call_info(calls: list[ToolCallRow]) -> list[ToolCallInfo]:
     return [ToolCallInfo(**c.model_dump(exclude={"node"})) for c in calls]
 
@@ -573,14 +611,16 @@ def _label(node: str) -> str:
 
 
 def _visit_items(
-    visits: list[_Visit], cps: list[Checkpoint], rows: ActivityRows
+    visits: list[_Visit],
+    cps: list[Checkpoint],
+    rows: ActivityRows,
+    calls_by_visit: list[list[ToolCallRow]],
 ) -> Iterator[_Item]:
     price: _Visit | None = None
-    for v in visits:
+    for v, calls in zip(visits, calls_by_visit, strict=True):
         for a in v.unsaved:
             yield _unsaved_item(v.node, v.number, a)
         text = _describe(v)
-        calls = _calls_between(rows, v.node, v.before.created_at, v.after.created_at)
         was_paused = v.node == "wait" or v.node in _REVIEW_NODES
         step = ActivityStep(
             seq=0,
@@ -614,7 +654,10 @@ _WAITING_TEXT = {
 
 
 def _open_step(
-    cps: list[Checkpoint], visits: list[_Visit], rows: ActivityRows, unsaved: list[AuditEvent]
+    cps: list[Checkpoint],
+    visits: list[_Visit],
+    calls: list[ToolCallRow],
+    unsaved: list[AuditEvent],
 ) -> Iterator[_Item]:
     """The node the thread is at now: paused, or started and never finished."""
     last = cps[-1]
@@ -625,11 +668,10 @@ def _open_step(
     if last.waiting_for:
         title, reason = _WAITING_TEXT.get(last.waiting_for, ("Waiting", last.waiting_for))
         status: StepStatus = "waiting"
-        calls: list[ToolCallRow] = []
+        calls = []
     else:
         for a in unsaved:
             yield _unsaved_item(node, number, a)
-        calls = _calls_between(rows, node, last.created_at, None)
         failed = last.error or next((c.error for c in calls if c.status == "error"), None)
         title = f"{_label(node)}: not finished"
         reason = f"Stopped with {failed}." if failed else "Still running, or stopped by a crash."
@@ -735,6 +777,13 @@ def _business_dates(state: Mapping[str, Any], rows: ActivityRows) -> list[Busine
     return [BusinessDate(label=n, value=str(v), source=src) for n, v, src in found if v]
 
 
+def _header(state: Mapping[str, Any]) -> InvoiceHeader:
+    inv = state.get("extraction") or {}
+    fields = {k: inv.get(k) for k in InvoiceHeader.model_fields}
+    fields["po_number"] = (state.get("po") or {}).get("po_number") or inv.get("po_number")
+    return InvoiceHeader.model_validate(fields)
+
+
 def build_activity(
     thread_id: str, cps: list[Checkpoint], rows: ActivityRows, reader: GraphReader
 ) -> InvoiceActivity | None:
@@ -743,9 +792,12 @@ def build_activity(
         return None
     visits = _visits(cps)
     unsaved = _match_audits(visits, rows.audits)
-    items = list(_visit_items(visits, cps, rows))
+    running = cps[-1].next[0] if cps and cps[-1].next and not cps[-1].waiting_for else None
+    since = cps[-1].created_at if cps else datetime.min
+    by_visit, open_calls = _claim_calls(visits, rows, running, since)
+    items = list(_visit_items(visits, cps, rows, by_visit))
     if cps:
-        items.extend(_open_step(cps, visits, rows, unsaved))
+        items.extend(_open_step(cps, visits, open_calls, unsaved))
     for a in rows.audits:
         if event := _event_item(a):
             _insert(items, event)
@@ -754,6 +806,7 @@ def build_activity(
     return InvoiceActivity(
         thread_id=thread_id,
         status=str(state.get("status") or "NEW"),
+        invoice=_header(state),
         steps=steps,
         graph=_graph_view(reader, cps, visits),
         business_dates=_business_dates(state, rows),
