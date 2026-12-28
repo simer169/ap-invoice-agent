@@ -329,10 +329,24 @@ def _detail_view(thread_id: str) -> None:
             _pdf(detail)
 
 
-def _grid(tab: q.Tab, cards: list[q.ApprovalCard]) -> str | None:
+def _demo_filter() -> dict[str, str]:
+    """The demo invoices (thread_id -> story) while the switch is on, else empty."""
+    stories = data.demo_stories() if demo_enabled else {}
+    if not stories:
+        return {}
+    # Streamlit forgets a widget when another page opens, so the choice is kept separately.
+    if "demo_toggle" not in st.session_state:
+        st.session_state["demo_toggle"] = st.session_state.get("demo_only", False)
+    on = st.toggle("Demo invoices", key="demo_toggle", help="Show only the five demo stories")
+    st.session_state["demo_only"] = on
+    return stories if on else {}
+
+
+def _grid(tab: q.Tab, cards: list[q.ApprovalCard], stories: dict[str, str]) -> str | None:
     df = pd.DataFrame(
         [
             {
+                **({"Demo story": stories[c.thread_id]} if stories else {}),
                 "Vendor": c.vendor_name,
                 "Invoice #": c.invoice_number,
                 "PO": c.po_number,
@@ -345,7 +359,8 @@ def _grid(tab: q.Tab, cards: list[q.ApprovalCard]) -> str | None:
             for c in cards
         ]
     )
-    version = st.session_state.get("grid_version", 0)
+    # The filter is part of the key: a selected row number must not carry over to another list.
+    version = f"{'demo' if stories else 'all'}-{st.session_state.get('grid_version', 0)}"
     click_key = f"activity-{tab}-{version}"
     event = st.dataframe(
         df,
@@ -386,23 +401,33 @@ def queue_page() -> None:
         return
     _metrics_strip(m)
 
-    tabs = st.tabs(
-        [
-            f"{label} ({min(sum(m.counts.get(s, 0) for s in statuses), q.DECIDED_LIMIT)})"
-            for _key, label, statuses in TABS
-        ]
-    )
+    stories = _demo_filter()
+    lists: dict[q.Tab, list[q.ApprovalCard]] = {}
+    errors: dict[q.Tab, str] = {}
+    for key, _label, _statuses in TABS:
+        try:
+            cards = _cards(key)
+        except api.ApiError as exc:
+            errors[key] = exc.detail
+            continue
+        lists[key] = [c for c in cards if c.thread_id in stories] if stories else cards
+
+    def count(key: q.Tab, statuses: tuple[str, ...]) -> int:
+        if stories:
+            return len(lists.get(key, []))
+        return min(sum(m.counts.get(s, 0) for s in statuses), q.DECIDED_LIMIT)
+
+    tabs = st.tabs([f"{label} ({count(key, statuses)})" for key, label, statuses in TABS])
     for tab, (key, _label, _statuses) in zip(tabs, TABS, strict=True):
         with tab:
-            try:
-                cards = _cards(key)
-            except api.ApiError as exc:
-                st.error(exc.detail)
+            if key in errors:
+                st.error(errors[key])
                 continue
+            cards = lists[key]
             if not cards:
                 st.caption("Nothing here.")
                 continue
-            selected = _grid(key, cards)
+            selected = _grid(key, cards, stories)
             if selected:
                 _detail_view(selected)
             else:

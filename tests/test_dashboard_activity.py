@@ -291,3 +291,38 @@ def test_clicked_invoice_opens_its_activity_and_back_returns(app: AppTest) -> No
     assert app.header[0].value == "Agent activity"
     next(b for b in app.button if b.label == "Back").click().run()
     assert not app.exception and app.header[0].value == "Approval queue"
+
+
+# ------------------------------------------------------------------------- "Demo invoices" filter
+def test_demo_filter_is_hidden_outside_demo_mode(app: AppTest) -> None:
+    app.run()
+    assert not app.exception and not app.toggle
+    assert data.demo_stories() == {}
+
+
+def test_demo_filter_shows_only_demo_invoices(
+    app: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cards = [_card(thread_id="invoice-other", invoice_number="INV-2")]
+    cards.append(_card(thread_id=TID, invoice_number="INV-1"))
+    monkeypatch.setattr(data, "demo_mode", lambda: True)
+    monkeypatch.setattr(data, "demo_stories", lambda: {TID: "Clean invoice"})
+    monkeypatch.setattr(api_client, "invoices", lambda tab: cards if tab == "ready" else [])
+    app.run()
+    assert not app.exception
+    assert len(app.dataframe[0].value) == 2 and "Demo story" not in app.dataframe[0].value
+
+    app.toggle(key="demo_toggle").set_value(True).run()
+    assert not app.exception
+    table = app.dataframe[0].value
+    assert list(table["Invoice #"]) == ["INV-1"]
+    assert list(table["Demo story"]) == ["Clean invoice"]
+    assert app.tabs[0].label == "Ready for approval (1)"
+
+    # Still on after a visit to the activity page.
+    app.session_state["open_activity"] = TID
+    app.run()
+    next(b for b in app.button if b.label == "Back").click().run()
+    assert app.toggle(key="demo_toggle").value is True
+    app.toggle(key="demo_toggle").set_value(False).run()
+    assert len(app.dataframe[0].value) == 2
