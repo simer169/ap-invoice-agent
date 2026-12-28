@@ -45,7 +45,7 @@ module-name = "ap_agent"
 pythonpath = ["src", "."]
 testpaths = ["tests"]
 markers = [
-    "integration: needs a real database (DATABASE_URL); skipped when unset",
+    "integration: needs a test database (TEST_DATABASE_URL); skipped when unset",
     "llm: calls the real LLM via OpenRouter and costs money; skipped by default",
 ]
 addopts = "-m \"not llm\""

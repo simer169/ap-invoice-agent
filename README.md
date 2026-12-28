@@ -74,6 +74,7 @@ Each invoice runs in its **own LangGraph thread** (`invoice-<sha256>`), checkpoi
 | API and UI | FastAPI (`/api/v1`, API-key auth), Streamlit operator workbench |
 | Payments | ISO 20022 `pain.001.001.03`, validated against the official XSD |
 | Alerts | Notifications table, optional Slack webhook |
+| Observability | Langfuse traces for every LLM call (optional) |
 | AI-assisted development | Claude Code with a project `CLAUDE.md`, plan mode, and reviewed diffs |
 
 ## Synthetic dataset
@@ -181,11 +182,15 @@ Start the API and the dashboard, switch on **Demo invoices**, and open each invo
 | 1:40 | INV-12787 | "This vendor is not in the system. The agent does not guess. It asks a person." |
 | 1:50 | Back to the queue, point at **Approve** | "Nothing is paid without a person, and every step is recorded." |
 
+## LLM tracing (optional)
+
+Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env` to trace extraction and anomaly-explanation calls to Langfuse: prompt, output, tokens, cost, latency, failures and retries. The session is the LangGraph thread id (`invoice-<sha256>`), with tags for node, model and eval split. Traces include the invoice text and scanned page images (synthetic data here). With blank keys nothing is sent.
+
 ## Tests
 
 ```bash
 uv run pytest                    # unit tests (fast, no network)
-uv run pytest -m integration     # database tests (needs DATABASE_URL)
+uv run pytest -m integration     # database tests (needs TEST_DATABASE_URL, never the dev DB)
 uv run pytest -m llm             # live LLM tests (small OpenRouter cost)
 uv run ruff check .
 ```

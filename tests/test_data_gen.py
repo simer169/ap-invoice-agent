@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from migrate import migrate
 
 DATABASE_URL = get_database_url()
-needs_db = pytest.mark.skipif(DATABASE_URL is None, reason="DATABASE_URL not set")
+needs_db = pytest.mark.skipif(DATABASE_URL is None, reason="TEST_DATABASE_URL not set")
 
 
 @pytest.fixture(scope="module")

@@ -1,5 +1,7 @@
 """Settings loaded from .env. The only place secrets are read."""
 
+import os
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
@@ -19,9 +21,6 @@ class Settings(BaseSettings):
     AWS_PROFILE: str
     AWS_REGION: str = "ca-central-1"
     S3_BUCKET: str
-    LANGFUSE_PUBLIC_KEY: SecretStr
-    LANGFUSE_SECRET_KEY: SecretStr
-    LANGFUSE_HOST: str
     SLACK_WEBHOOK_URL: SecretStr | None = None
     IMAP_HOST: str
     IMAP_USER: str
@@ -46,13 +45,36 @@ class DatabaseSettings(BaseSettings):
 
     DATABASE_URL: SecretStr | None = None
     UI_DATABASE_URL: SecretStr | None = None
+    TEST_DATABASE_URL: SecretStr | None = None  # separate database for pytest; never the dev one
 
-    @field_validator("DATABASE_URL", "UI_DATABASE_URL", mode="before")
+    @field_validator("DATABASE_URL", "UI_DATABASE_URL", "TEST_DATABASE_URL", mode="before")
     @classmethod
     def _blank_is_missing(cls, v: object) -> object:
         if isinstance(v, str) and not v.strip():
             return None
         return v
+
+
+def use_test_database() -> bool:
+    """Point this process's DATABASE_URL at TEST_DATABASE_URL (called by tests/conftest.py).
+
+    Tests must never write to the dev database: approvals made in the app would collide with test
+    data. Without TEST_DATABASE_URL the database URL is blanked, so integration tests skip instead
+    of falling back to dev. UI_DATABASE_URL is blanked too, so the dashboard login (a dev role)
+    falls back to the test database. Returns True when a test database is configured.
+    """
+    s = DatabaseSettings()
+    test = s.TEST_DATABASE_URL.get_secret_value() if s.TEST_DATABASE_URL else ""
+    dev = s.DATABASE_URL.get_secret_value() if s.DATABASE_URL else ""
+    if test and test == dev:
+        raise SettingsError(
+            "TEST_DATABASE_URL must point at a different database than DATABASE_URL"
+        )
+    # Environment variables take priority over .env in pydantic-settings; blank means unset.
+    os.environ["DATABASE_URL"] = test
+    os.environ["UI_DATABASE_URL"] = ""
+    get_settings.cache_clear()
+    return bool(test)
 
 
 def get_database_url() -> str | None:
@@ -87,6 +109,45 @@ def get_slack_webhook_url() -> str | None:
     """Return the Slack webhook URL (a secret: never print or log it), or None when unset."""
     url = SlackSettings().SLACK_WEBHOOK_URL
     return url.get_secret_value() if url else None
+
+
+LANGFUSE_DEFAULT_HOST = "https://cloud.langfuse.com"
+
+
+class LangfuseSettings(BaseSettings):
+    """Optional LLM tracing. Kept out of Settings so blank keys never stop the app."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=True)
+
+    LANGFUSE_PUBLIC_KEY: SecretStr | None = None
+    LANGFUSE_SECRET_KEY: SecretStr | None = None
+    LANGFUSE_HOST: str | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _blank_is_missing(cls, v: object) -> object:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+@dataclass(frozen=True)
+class LangfuseConfig:
+    public_key: SecretStr
+    secret_key: SecretStr
+    host: str
+
+
+def get_langfuse_config() -> LangfuseConfig | None:
+    """Langfuse keys and host, or None (tracing off) unless both keys are set."""
+    s = LangfuseSettings()
+    if s.LANGFUSE_PUBLIC_KEY is None or s.LANGFUSE_SECRET_KEY is None:
+        return None
+    return LangfuseConfig(
+        public_key=s.LANGFUSE_PUBLIC_KEY,
+        secret_key=s.LANGFUSE_SECRET_KEY,
+        host=s.LANGFUSE_HOST or LANGFUSE_DEFAULT_HOST,
+    )
 
 
 class ApiSettings(BaseSettings):

@@ -12,7 +12,7 @@ import pymupdf
 
 from ap_agent.config import get_settings
 from ap_agent.extract.normalize import DateOrder
-from ap_agent.llm import USAGE_EXTRA_BODY, get_client, track_usage
+from ap_agent.llm import USAGE_EXTRA_BODY, get_client, llm_call
 from ap_agent.models import ExtractionResult, InvoiceExtraction
 
 SCANNED_THRESHOLD = 50  # fewer non-space characters than this => treat the PDF as scanned
@@ -92,7 +92,7 @@ def extract_invoice(
         messages = _text_messages(text)
 
     start = time.monotonic()
-    with track_usage() as usage:
+    with llm_call("extract", model) as usage:
         raw = client.chat.completions.create(
             model=model,
             response_model=InvoiceExtraction,

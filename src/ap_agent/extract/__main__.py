@@ -7,7 +7,9 @@ from datetime import date
 from pathlib import Path
 
 from ap_agent.config import get_settings
+from ap_agent.llm import flush_traces, trace_session
 from ap_agent.mail.storage import sha256_hex
+from ap_agent.mail.watcher import thread_id_for
 
 
 def _read_s3(key: str) -> bytes:
@@ -30,6 +32,13 @@ def _run_pending(yes: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _run(argv)
+    finally:
+        flush_traces()
+
+
+def _run(argv: list[str] | None) -> int:
     p = argparse.ArgumentParser(prog="python -m ap_agent.extract")
     p.add_argument("pdf", nargs="?", type=Path, help="path to a local PDF")
     p.add_argument("--s3-key", help="read the PDF from the S3 bucket instead")
@@ -60,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         from ap_agent.extract.reader import extract_invoice
 
-        result = extract_invoice(data, received_date=args.received)
+        with trace_session(thread_id_for(sha256_hex(data))):
+            result = extract_invoice(data, received_date=args.received)
 
     out = result.model_dump(mode="json")
     print(json.dumps(out, indent=2))

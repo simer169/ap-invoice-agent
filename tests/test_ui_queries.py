@@ -25,7 +25,7 @@ DATABASE_URL = get_database_url()
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(DATABASE_URL is None, reason="DATABASE_URL not set"),
+    pytest.mark.skipif(DATABASE_URL is None, reason="TEST_DATABASE_URL not set"),
 ]
 
 H1, H2, H3 = "a" * 64, "b" * 64, "c" * 64

@@ -171,13 +171,16 @@ def test_nothing_changes_without_apply_and_yes(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_paid_and_outside_calls_are_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ap_agent.config import get_slack_webhook_url
+    from ap_agent.config import get_langfuse_config, get_slack_webhook_url
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "real")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example/x")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
     pd.switch_off_paid_and_outside_calls()
     assert pd.os.environ["OPENROUTER_API_KEY"] != "real"
     assert get_slack_webhook_url() is None
+    assert get_langfuse_config() is None
 
 
 # --------------------------------------------------------------------- what the reset touches

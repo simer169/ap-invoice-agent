@@ -1,6 +1,7 @@
 """Poller: wakes parked invoices whose PO is now fully received, and raises due/discount alerts.
 
-Plain code + SQL, no LLM. It never pays anything: a woken thread ends at the human-approval pause.
+Plain code + SQL here, but a woken thread may make the graph's LLM call that explains anomalies.
+It never pays anything: a woken thread ends at the human-approval pause.
 
     uv run python -m ap_agent.poller --once
     uv run python -m ap_agent.poller --every 60      # demo mode, APScheduler
@@ -22,6 +23,7 @@ from psycopg.types.json import Jsonb
 
 from ap_agent.config import get_database_url
 from ap_agent.graph.runner import config_for
+from ap_agent.llm import flush_traces
 from ap_agent.notify import Kind, NotifyEvent, notify
 
 log = logging.getLogger(__name__)
@@ -269,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(_format_counts(run_once(graph, conn)), flush=True)
             except Exception as exc:  # noqa: BLE001 - keep the schedule alive
                 log.warning("poll failed: %s", type(exc).__name__)
+            finally:
+                flush_traces()
 
         if args.once:
             with psycopg.connect(url, autocommit=True, connect_timeout=10) as conn:
@@ -298,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         pool.close()
+        flush_traces()
 
 
 if __name__ == "__main__":

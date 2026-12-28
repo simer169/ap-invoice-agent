@@ -29,7 +29,7 @@ BUCKET = "test-ap-bucket"
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(DATABASE_URL is None, reason="DATABASE_URL not set"),
+    pytest.mark.skipif(DATABASE_URL is None, reason="TEST_DATABASE_URL not set"),
 ]
 
 

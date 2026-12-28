@@ -11,6 +11,8 @@ from pydantic import ValidationError
 from ap_agent.config import get_settings
 from ap_agent.extract.normalize import DateOrder
 from ap_agent.extract.reader import extract_invoice
+from ap_agent.llm import trace_session
+from ap_agent.mail.watcher import thread_id_for
 from ap_agent.models import ExtractionResult, InvoiceExtraction
 
 _SELECT = """
@@ -102,8 +104,13 @@ def extract_and_cache(
         cached = get_cached(conn, content_hash, model, received_date, date_order)
         if cached is not None:
             return cached
-    result = extract_invoice(
-        pdf_bytes, client=client, model=model, received_date=received_date, date_order=date_order
-    )
+    with trace_session(thread_id_for(content_hash)):
+        result = extract_invoice(
+            pdf_bytes,
+            client=client,
+            model=model,
+            received_date=received_date,
+            date_order=date_order,
+        )
     store(conn, content_hash, result)
     return result

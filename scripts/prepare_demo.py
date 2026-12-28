@@ -6,8 +6,8 @@
 --apply touches only invoices that are not ready. It deletes that invoice's run state (checkpoints,
 parked row, tool calls, graph and poller audit rows, notifications) and runs it again. It keeps
 the PDF, the email, the saved AI extraction and explanation. An invoice a person has decided on is
-never reset. The OpenRouter key and Slack are switched off for the run, so nothing can be spent or
-posted: a missing saved AI result makes the run fail instead.
+never reset. The OpenRouter key, Slack and Langfuse are switched off for the run, so nothing can be
+spent or posted: a missing saved AI result makes the run fail instead.
 """
 
 import argparse
@@ -299,6 +299,7 @@ def switch_off_paid_and_outside_calls() -> None:
     """For this process only. Must run before the settings are first read."""
     os.environ["OPENROUTER_API_KEY"] = "switched-off-by-prepare-demo"
     os.environ["SLACK_WEBHOOK_URL"] = ""
+    os.environ["LANGFUSE_PUBLIC_KEY"] = os.environ["LANGFUSE_SECRET_KEY"] = ""  # no traces
 
 
 # ------------------------------------------------------------------------------------ printing

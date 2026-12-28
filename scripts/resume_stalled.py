@@ -21,7 +21,7 @@ for tid in thread_ids:
     print(f"\n=== resuming {tid}")
     try:
         run_main(["--resume", tid])
-    except Exception as exc:  # keep going; report at the end
+    except Exception as exc:  # noqa: BLE001 - keep going; report at the end
         print(f"FAILED {tid}: {exc}")
         failed.append(tid)
 
