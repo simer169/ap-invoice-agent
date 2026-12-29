@@ -125,7 +125,7 @@ def _lookup(
 ) -> tuple[int | None, str]:
     """Verify a PO number belongs to this vendor. Returns (po_id|None, reason)."""
     row = conn.execute(
-        "SELECT id, vendor_id FROM trex.purchase_orders WHERE po_number = %s", (po_number,)
+        "SELECT id, vendor_id FROM mockerp.purchase_orders WHERE po_number = %s", (po_number,)
     ).fetchone()
     if row is None:
         return None, f"PO {po_number} not found"
@@ -135,9 +135,9 @@ def _lookup(
 
 
 _CANDIDATE_SQL = """
-SELECT po.id, po.po_number, po.order_date, po.total FROM trex.purchase_orders po
+SELECT po.id, po.po_number, po.order_date, po.total FROM mockerp.purchase_orders po
 WHERE po.vendor_id = %(v)s AND po.status = ANY(%(st)s)
-  AND NOT EXISTS (SELECT 1 FROM trex.invoices i WHERE i.po_id = po.id AND i.status <> 'VOID')
+  AND NOT EXISTS (SELECT 1 FROM mockerp.invoices i WHERE i.po_id = po.id AND i.status <> 'VOID')
   AND NOT EXISTS (SELECT 1 FROM agent.parked_invoices pi
                   WHERE pi.po_number = po.po_number AND pi.status <> 'REJECTED')
 ORDER BY po.id

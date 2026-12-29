@@ -61,7 +61,7 @@ def test_unknown_vendor_goes_to_exception() -> None:
 
 def test_reissue_goes_to_exception() -> None:
     w = FakeWorld()
-    w.duplicate = {"kind": "reissue", "existing_ref": "trex_invoice:5"}
+    w.duplicate = {"kind": "reissue", "existing_ref": "mockerp_invoice:5"}
     _, s = _run(w)
     assert s.status == "EXCEPTION" and "reissue" in s.reasons[0]
     assert "match_po" not in w.calls

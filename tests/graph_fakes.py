@@ -42,7 +42,7 @@ class FakeWorld:
         self.notifications: list[dict[str, Any]] = []
         self.decision_audits: list[tuple[str, str, str]] = []  # actor, thread_id, action
         self.po_numbers: dict[tuple[int, int], str] = {(7, 11): "PO-1", (7, 12): "PO-2"}
-        self.trex: dict[tuple[int, str], dict[str, Any]] = {}  # (vendor_id, number) -> row
+        self.mockerp: dict[tuple[int, str], dict[str, Any]] = {}  # (vendor_id, number) -> row
         self.attach_calls = 0
         self.attach_error: str | None = None  # set to make attach_invoice raise AttachError
         self.decisions: dict[str, dict[str, str]] = {}  # thread_id -> last recorded decision
@@ -126,11 +126,11 @@ class FakeWorld:
             if w.attach_error:
                 raise AttachError(w.attach_error)
             key = (vendor_id, inv["invoice_number"])
-            w.trex.setdefault(key, {"id": len(w.trex) + 1})  # upsert: never a second row
-            w.trex[key].update(status="ATTACHED", po_id=po_id, user=user, note=note)
+            w.mockerp.setdefault(key, {"id": len(w.mockerp) + 1})  # upsert: never a second row
+            w.mockerp[key].update(status="ATTACHED", po_id=po_id, user=user, note=note)
             if thread_id in w.parked:
                 w.parked[thread_id]["status"] = "ATTACHED"
-            return int(w.trex[key]["id"])
+            return int(w.mockerp[key]["id"])
 
         def record_decision(
             thread_id: str, status: str, decision: str, user: str, note: str

@@ -1,6 +1,6 @@
 -- Read-only role for the dashboard / future API. Safe to run more than once.
 --
--- ap_ui_readonly has SELECT only, on the trex and agent schemas. It cannot log in by itself and
+-- ap_ui_readonly has SELECT only, on the mockerp and agent schemas. It cannot log in by itself and
 -- no password lives in this file. All data in this project is fake.
 -- It can read agent.audit_log and agent.processed_emails (sender, subject), by design.
 --
@@ -18,9 +18,9 @@ BEGIN
 END
 $$;
 
-GRANT USAGE ON SCHEMA trex, agent TO ap_ui_readonly;
-GRANT SELECT ON ALL TABLES IN SCHEMA trex, agent TO ap_ui_readonly;
+GRANT USAGE ON SCHEMA mockerp, agent TO ap_ui_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA mockerp, agent TO ap_ui_readonly;
 
 -- Tables created later by the role that runs migrations are covered too.
-ALTER DEFAULT PRIVILEGES IN SCHEMA trex GRANT SELECT ON TABLES TO ap_ui_readonly;
+ALTER DEFAULT PRIVILEGES IN SCHEMA mockerp GRANT SELECT ON TABLES TO ap_ui_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA agent GRANT SELECT ON TABLES TO ap_ui_readonly;

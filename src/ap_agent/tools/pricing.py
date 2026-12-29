@@ -51,7 +51,7 @@ def load_po_lines(conn: psycopg.Connection[Any], po_id: int) -> list[POLineInfo]
     rows = conn.execute(
         "SELECT pl.id, pl.line_no, pl.part_no, pl.description, pl.qty_ordered, "
         "COALESCE(plr.qty_received, 0), pl.unit_price "
-        "FROM trex.po_lines pl LEFT JOIN trex.po_line_receipt plr ON plr.po_line_id = pl.id "
+        "FROM mockerp.po_lines pl LEFT JOIN mockerp.po_line_receipt plr ON plr.po_line_id = pl.id "
         "WHERE pl.po_id = %s ORDER BY pl.line_no",
         (po_id,),
     ).fetchall()

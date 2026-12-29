@@ -3,7 +3,7 @@
     uv run python evals/outcome_check.py --split dev|eval [--as-of YYYY-MM-DD]
 
 Time-aware: a PARK_THEN_READY invoice is expected READY once its ready_day <= as-of (default: the
-latest receiving date applied in trex), WAITING before. Human decisions (ATTACHED, or REJECTED by a
+latest receiving date applied in mockerp), WAITING before. Human decisions (ATTACHED, or REJECTED by a
 human per agent.audit_log) count as correct for invoices that should reach READY. Exact duplicates
 are scored by their own email's message_id, never by the shared content-hash thread (that thread
 belongs to the original invoice). Invoices the agent has not seen yet are NOT_RUN: listed, but kept
@@ -266,7 +266,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=date.fromisoformat,
         default=None,
         metavar="YYYY-MM-DD",
-        help="day to evaluate at (default: latest receiving date in trex)",
+        help="day to evaluate at (default: latest receiving date in mockerp)",
     )
     return p.parse_args(argv)
 
@@ -331,7 +331,7 @@ def load_observed(conn: psycopg.Connection[Any], entry: dict[str, Any]) -> Obser
 
 
 def default_as_of(conn: psycopg.Connection[Any]) -> date | None:
-    row = conn.execute("SELECT max(received_at)::date FROM trex.receiving_reports").fetchone()
+    row = conn.execute("SELECT max(received_at)::date FROM mockerp.receiving_reports").fetchone()
     return row[0] if row else None
 
 
@@ -346,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     with psycopg.connect(url, connect_timeout=10) as conn:
         as_of, source = args.as_of, "--as-of"
         if as_of is None:
-            as_of, source = default_as_of(conn), "latest receipt in trex"
+            as_of, source = default_as_of(conn), "latest receipt in mockerp"
         if as_of is None:
             as_of, source = date.fromisoformat(data["demo_today"]), "no receipts; demo_today"
         results = evaluate(entries, lambda e: load_observed(conn, e), as_of)

@@ -1,4 +1,4 @@
-"""Unit tests for the pure parts of the TREX tools (no database)."""
+"""Unit tests for the pure parts of the MockERP tools (no database)."""
 
 from datetime import date
 from decimal import Decimal

@@ -38,7 +38,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     thread_id = f"invoice-test{code.lower()}"
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
         row = c.execute(
-            "INSERT INTO trex.vendors (vendor_code, name, payment_terms_days) "
+            "INSERT INTO mockerp.vendors (vendor_code, name, payment_terms_days) "
             "VALUES (%s, %s, 30) RETURNING id",
             (f"T-{code}", f"Graph Test {code}"),
         ).fetchone()
@@ -59,7 +59,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
         pool.close()
         with psycopg.connect(DATABASE_URL, autocommit=True) as c:
             c.execute("DELETE FROM agent.parked_invoices WHERE thread_id = %s", (thread_id,))
-            c.execute("DELETE FROM trex.vendors WHERE id = %s", (vendor_id,))
+            c.execute("DELETE FROM mockerp.vendors WHERE id = %s", (vendor_id,))
 
 
 def _parked(url: str, thread_id: str) -> list[tuple[Any, ...]]:

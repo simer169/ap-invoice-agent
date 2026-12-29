@@ -2,9 +2,9 @@
 -- anomaly report on parked invoices, and a cache for the LLM explanation. Safe to run twice.
 CREATE EXTENSION IF NOT EXISTS vector;
 
-ALTER TABLE trex.vendor_invoice_history ADD COLUMN IF NOT EXISTS embedding vector(384);
+ALTER TABLE mockerp.vendor_invoice_history ADD COLUMN IF NOT EXISTS embedding vector(384);
 CREATE INDEX IF NOT EXISTS vendor_invoice_history_embedding_idx
-    ON trex.vendor_invoice_history USING hnsw (embedding vector_cosine_ops);
+    ON mockerp.vendor_invoice_history USING hnsw (embedding vector_cosine_ops);
 
 ALTER TABLE agent.parked_invoices ADD COLUMN IF NOT EXISTS embedding vector(384);
 ALTER TABLE agent.parked_invoices ADD COLUMN IF NOT EXISTS anomaly_report jsonb;

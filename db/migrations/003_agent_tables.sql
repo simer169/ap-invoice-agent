@@ -1,4 +1,4 @@
--- Agent's own state. Kept separate from trex (the system of record).
+-- Agent's own state. Kept separate from mockerp (the system of record).
 
 CREATE TABLE IF NOT EXISTS agent.processed_emails (
     message_id   text PRIMARY KEY,
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS agent.parked_invoices (
     thread_id      text NOT NULL,
     content_hash   text NOT NULL,
     s3_key         text,
-    vendor_id      bigint REFERENCES trex.vendors (id) ON DELETE SET NULL,
+    vendor_id      bigint REFERENCES mockerp.vendors (id) ON DELETE SET NULL,
     po_number      text,
     invoice_number text,
     invoice_date   date,

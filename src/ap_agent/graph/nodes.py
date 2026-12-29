@@ -320,12 +320,12 @@ def make_nodes(deps: Deps) -> dict[str, NodeFn]:
         )
         return _apply_decision(state, "human_review", decision)
 
-    def attach_to_trex(state: InvoiceState) -> tuple[Update, str]:
+    def attach_to_mockerp(state: InvoiceState) -> tuple[Update, str]:
         d = state.get("decision") or {}
         po_id = (state.get("po") or {}).get("po_id")
         user = d.get("user", "unknown")
         try:
-            trex_id = deps.attach_invoice(
+            mockerp_id = deps.attach_invoice(
                 state["thread_id"],
                 state["vendor"]["vendor_id"],
                 po_id,
@@ -333,11 +333,14 @@ def make_nodes(deps: Deps) -> dict[str, NodeFn]:
                 user,
                 d.get("note", ""),
             )
-        except AttachError as exc:  # already PAID/VOID in trex: refuse, pause for a new decision
+        except AttachError as exc:  # already PAID/VOID in mockerp: refuse, pause for a new decision
             error = str(exc)
             deps.audit_as(user, state["thread_id"], "ATTACH_REFUSED", {"error": error})
             return {"decision_error": error}, f"attach refused: {error}"
-        return {"status": "ATTACHED", "decision_error": None}, f"attached as trex invoice {trex_id}"
+        return {
+            "status": "ATTACHED",
+            "decision_error": None,
+        }, f"attached as mockerp invoice {mockerp_id}"
 
     def reject_decided(state: InvoiceState) -> tuple[Update, str]:
         d = state.get("decision") or {}
@@ -363,6 +366,6 @@ def make_nodes(deps: Deps) -> dict[str, NodeFn]:
         "wait": wait,
         "human_review": human_review,
         "exception_review": exception_review,
-        "attach_to_trex": step("attach_to_trex", attach_to_trex),
+        "attach_to_mockerp": step("attach_to_mockerp", attach_to_mockerp),
         "reject_decided": step("reject_decided", reject_decided),
     }

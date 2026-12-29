@@ -2,9 +2,9 @@
 
 Building the file moves no money. It is a hand-off that a person uploads to the bank. Only
 invoices a human approved are put in it (see ui_queries.payable_invoices: parked status ATTACHED,
-decision approve, TREX invoice still ATTACHED, not PAID).
+decision approve, MockERP invoice still ATTACHED, not PAID).
 
-Every debtor and creditor bank detail here is FAKE. Vendors in TREX hold only a masked bank
+Every debtor and creditor bank detail here is FAKE. Vendors in MockERP hold only a masked bank
 reference, so creditor accounts are derived deterministically from the vendor code.
 
 Every file is checked against the official XSD (schemas/pain.001.001.03.xsd) before it is

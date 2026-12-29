@@ -59,7 +59,7 @@ class VendorInfo(BaseModel):
     currency: Literal["CAD", "USD"]
     payment_terms: str
     layout: int  # 0, 1, 2 -> pdf layouts A, B, C
-    known: bool  # present in trex.vendors
+    known: bool  # present in mockerp.vendors
     code: str | None
     number_style: int
     abbr: str

@@ -87,7 +87,7 @@ def test_second_approve_is_a_conflict_and_attaches_once(setup: Setup) -> None:
     assert _post(client, {"decision": "approve", "user": "d"}).status_code == 200
     r = _post(client, {"decision": "approve", "user": "d"})
     assert r.status_code == 409 and "not waiting for a decision" in r.json()["detail"]
-    assert w.attach_calls == 1 and len(w.trex) == 1
+    assert w.attach_calls == 1 and len(w.mockerp) == 1
 
 
 def test_waiting_for_receipt_is_a_conflict(setup: Setup) -> None:

@@ -1,4 +1,4 @@
-"""Integration tests for the TREX tools. Rows are seeded in a rolled-back transaction."""
+"""Integration tests for the MockERP tools. Rows are seeded in a rolled-back transaction."""
 
 import json
 from collections.abc import Iterator
@@ -66,7 +66,7 @@ def test_find_vendor_exact_domain_fuzzy_and_none(conn: psycopg.Connection[Any]) 
 def test_find_vendor_ignores_inactive(conn: psycopg.Connection[Any]) -> None:
     tag = uid()
     vid = seed_vendor(conn, f"Inactive{tag} Co")
-    conn.execute("UPDATE trex.vendors SET active = false WHERE id = %s", (vid,))
+    conn.execute("UPDATE mockerp.vendors SET active = false WHERE id = %s", (vid,))
     assert find_vendor(conn, f"Inactive{tag} Co", None).vendor_id is None
 
 
@@ -140,7 +140,7 @@ def test_fully_invoiced_and_closed_pos_are_not_candidates(conn: psycopg.Connecti
     v = seed_vendor(conn, f"A{uid()}")
     invoiced, _ = seed_po(conn, v, SEED)
     conn.execute(
-        "INSERT INTO trex.invoices (vendor_id, po_id, invoice_number, invoice_date, total) "
+        "INSERT INTO mockerp.invoices (vendor_id, po_id, invoice_number, invoice_date, total) "
         "VALUES (%s, %s, 'OLD-1', '2026-10-20', 1)",
         (v, invoiced),
     )
@@ -221,16 +221,16 @@ def test_exact_duplicate_found_even_when_vendor_unknown(conn: psycopg.Connection
     assert check_duplicate(conn, None, "INV-9", h).kind == "exact"
 
 
-def test_reissue_of_booked_trex_invoice(conn: psycopg.Connection[Any]) -> None:
+def test_reissue_of_booked_mockerp_invoice(conn: psycopg.Connection[Any]) -> None:
     v = seed_vendor(conn, f"A{uid()}")
     row = conn.execute(
-        "INSERT INTO trex.invoices (vendor_id, invoice_number, invoice_date, total) "
+        "INSERT INTO mockerp.invoices (vendor_id, invoice_number, invoice_date, total) "
         "VALUES (%s, 'BK-7', '2026-10-01', 5) RETURNING id",
         (v,),
     ).fetchone()
     assert row is not None
     r = check_duplicate(conn, v, "bk-7", uid().ljust(64, "d"))
-    assert (r.kind, r.existing_ref) == ("reissue", f"trex_invoice:{row[0]}")
+    assert (r.kind, r.existing_ref) == ("reissue", f"mockerp_invoice:{row[0]}")
 
 
 # --- receipt ---------------------------------------------------------------------------------

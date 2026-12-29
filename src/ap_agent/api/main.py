@@ -164,7 +164,7 @@ def notifications_read(
 
 @api.get("/payments/payable", response_model=list[q.PayableInvoice], tags=["payments"])
 def payable(conn: Conn) -> list[q.PayableInvoice]:
-    """Human-approved, attached invoices that TREX has not marked paid."""
+    """Human-approved, attached invoices that MockERP has not marked paid."""
     return q.payable_invoices(conn)
 
 

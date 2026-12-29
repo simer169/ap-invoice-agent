@@ -4,7 +4,7 @@ An AI agent that reads supplier invoices from email, checks them against a purch
 
 Built in Python with LangGraph, Pydantic structured outputs, Postgres (Supabase + pgvector), AWS S3 and Streamlit.
 
-> **All data in this repository is synthetic.** The purchasing system ("TREX") is a mock modelled on the kind of procure-to-pay software used in industry. No real vendors, amounts or company code are included.
+> **All data in this repository is synthetic.** The purchasing system ("MockERP") is a mock modelled on the kind of procure-to-pay software used in industry. No real vendors, amounts or company code are included.
 
 ---
 
@@ -28,23 +28,23 @@ When a vendor invoices on Nov 5 but two items arrive on Nov 16, the invoice sits
 flowchart LR
     A[Email inbox] --> B[1 Email watcher<br/>code: PDF to S3]
     B --> C[2 Invoice reader<br/>LLM: structured output]
-    C --> D[3 TREX validator<br/>SQL tools]
+    C --> D[3 MockERP validator<br/>SQL tools]
     D -->|exact duplicate| R[Rejected]
     D -->|unknown vendor / no PO / re-issue| E[Exception<br/>human review]
     D -->|PO partly received| P[Parked: WAITING<br/>durable checkpoint]
     D -->|PO fully received| F[4 Anomaly check<br/>rules + RAG + LLM explanation]
     P -.->|poller: PO fully received| F
     F --> H[Human approval<br/>approve / reject / hold]
-    H -->|approved| T[Attached in TREX<br/>pain.001 payment file]
+    H -->|approved| T[Attached in MockERP<br/>pain.001 payment file]
 ```
 
 1. **Email watcher** (plain code). Reads the inbox (Gmail over IMAP, or a folder of `.eml` files), keeps PDF attachments, stores them encrypted in S3 under their SHA-256 hash, and records every email so nothing is processed twice.
 2. **Invoice reader** (LLM). Extracts vendor, invoice number, date, PO, line items and totals into a Pydantic model. Validators check the arithmetic; if the numbers do not add up, the error is sent back and the model corrects itself. Scanned PDFs fall back to vision. Dates are returned as printed and parsed in code, with ambiguous `03/11/2026`-style dates flagged.
-3. **TREX validator** (SQL tools, no LLM). Matches the vendor (exact, email domain, fuzzy), the PO (number, email-subject hint, or content scoring when no PO is printed), checks for duplicates and re-issues, and reads line-level receiving status.
+3. **MockERP validator** (SQL tools, no LLM). Matches the vendor (exact, email domain, fuzzy), the PO (number, email-subject hint, or content scoring when no PO is printed), checks for duplicates and re-issues, and reads line-level receiving status.
 4. **Anomaly check.** Rules flag price over tolerance, quantities billed above received, lines not on the PO, currency mismatches and future dates. A statistical check and a pgvector similarity search over the vendor's invoice history flag unusual amounts. The LLM only writes a short explanation of the evidence for the clerk.
 
 5. **Poller** (plain SQL, no LLM). Finds parked invoices whose PO has become fully received and resumes exactly those threads. It also raises near-due and early-payment-discount alerts, written to a notifications table (and Slack, if configured).
-6. **Human approval.** The clerk approves, rejects or holds each invoice, or resolves an exception by picking a suggested vendor or PO. Blocking anomalies need a written override reason, enforced in the agent, not only the UI. Approved invoices are attached in the mock TREX and every decision lands in an audit log.
+6. **Human approval.** The clerk approves, rejects or holds each invoice, or resolves an exception by picking a suggested vendor or PO. Blocking anomalies need a written override reason, enforced in the agent, not only the UI. Approved invoices are attached in the mock MockERP and every decision lands in an audit log.
 7. **Payment hand-off.** Approved invoices can be exported as an ISO 20022 `pain.001.001.03` file, validated against the official XSD. Building the file moves no money; a person uploads it to the bank.
 
 Each invoice runs in its **own LangGraph thread** (`invoice-<sha256>`), checkpointed to Postgres after every step. A crash mid-run resumes from the last checkpoint without paying for extraction again.
@@ -58,7 +58,7 @@ Each invoice runs in its **own LangGraph thread** (`invoice-<sha256>`), checkpoi
 - **Idempotency at every layer.** Email Message-ID, PDF content hash, extraction cache by hash, and unique constraints on `(vendor, invoice number)` in the database itself.
 - **Intake decoupled from processing.** The watcher only queues work; a slow model call never blocks the inbox.
 - **Human in the loop.** The agent pauses with `interrupt()` for parked, exception and ready invoices. No payment is ever initiated without a human decision.
-- **Separate schemas.** `trex` holds the mock system of record, `agent` holds the agent's own state, and `langgraph` holds checkpoints. Nothing lives in `public`.
+- **Separate schemas.** `mockerp` holds the mock system of record, `agent` holds the agent's own state, and `langgraph` holds checkpoints. Nothing lives in `public`.
 - **Privacy and residency.** Synthetic data only; S3 and the database in Canadian regions; embeddings run locally with fastembed, so invoice text is not sent anywhere for vector search.
 
 ## Tech stack
@@ -85,17 +85,9 @@ clean match · partial delivery that completes later · partial delivery that ne
 
 A receiving simulator (`data_gen.simulate --day`) moves the calendar forward to replay the Nov 5 to Nov 16 story.
 
-## Results
+## Evaluation
 
-Measured on the 50-invoice synthetic eval set with `evals/outcome_check.py`, which compares every invoice with its ground-truth outcome as of a given demo date. It counts human decisions (approved, rejected) as correct outcomes, scores exact duplicates by the duplicate email itself, requires the correct PO for invoices matched without a printed PO number, scores anomaly scenarios on the expected flag code, and lists false-positive flags separately. *(Final numbers to be added after the full eval run.)*
-
-| Metric | Result |
-| --- | --- |
-| Correct agent outcome (status) | _TBD_ |
-| False-positive anomaly flags | _TBD_ |
-| Duplicate detection rate | _TBD_ |
-| Field-level extraction accuracy | _TBD_ |
-| Average cost per invoice | _TBD_ |
+`evals/outcome_check.py` compares every invoice in the 50-invoice synthetic eval set with its ground-truth outcome as of a given demo date. It counts human decisions (approved, rejected) as correct outcomes, scores exact duplicates by the duplicate email itself, requires the correct PO for invoices matched without a printed PO number, scores anomaly scenarios on the expected flag code, and lists false-positive flags separately. No results are published yet; the full eval report is on the roadmap.
 
 ## Quickstart
 
@@ -113,7 +105,7 @@ uv run python scripts/migrate.py
 Run the pipeline end to end:
 
 ```bash
-uv run python -m data_gen.build --seed 42                                    # fake TREX data, PDFs, emails
+uv run python -m data_gen.build --seed 42                                    # fake MockERP data, PDFs, emails
 uv run python -m ap_agent.embeddings --backfill                              # embed vendor history (local model)
 uv run python -m ap_agent.mail.watch --source local --path sample_inbox/eml  # intake to S3
 uv run python -m ap_agent.extract --pending                                  # LLM extraction (cached)
@@ -211,7 +203,7 @@ src/ap_agent/
   embeddings.py, llm.py, models.py, config.py, ui_queries.py
 dashboard/     Streamlit workbench (queue and decisions via the API, browse pages via ui_queries.py)
 data_gen/      synthetic data, invoice PDFs, emails, receiving simulator
-db/migrations/ numbered SQL migrations (trex, agent, langgraph schemas)
+db/migrations/ numbered SQL migrations (mockerp, agent, langgraph schemas)
 evals/         ground truth and outcome checks
 tests/         unit and integration tests
 ```

@@ -51,7 +51,7 @@ TOOL_NODES = frozenset(
         "check_receipt",
         "price_check",
         "anomaly_check",
-        "attach_to_trex",
+        "attach_to_mockerp",
     }
 )
 _REVIEW_NODES = {"human_review", "exception_review"}
@@ -500,13 +500,13 @@ def _describe(v: _Visit) -> _Text:
         user = (s.get("decision") or {}).get("user", "unknown")
         reason = f"Saved the rejection made by {user}."
         return _Text("Rejection recorded", reason, "code", "rejected")
-    if v.node == "attach_to_trex":
+    if v.node == "attach_to_mockerp":
         if s.get("decision_error"):
             reason = f"Not attached: {s['decision_error']}."
-            return _Text("Attach to TREX", reason, "code", "refused")
+            return _Text("Attach to MockERP", reason, "code", "refused")
         user = (s.get("decision") or {}).get("user", "unknown")
         reason = f"Attached after approval by {user}. No payment was started."
-        return _Text("Attach to TREX", reason, "code")
+        return _Text("Attach to MockERP", reason, "code")
     if v.node in TOOL_NODES:
         return _describe_check(v)
     return _Text(v.node.replace("_", " ").capitalize(), "", "code")

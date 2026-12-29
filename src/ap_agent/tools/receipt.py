@@ -1,4 +1,4 @@
-"""Receipt status of a PO from trex.po_line_receipt / trex.po_receipt_status. Read-only."""
+"""Receipt status of a PO from mockerp.po_line_receipt / mockerp.po_receipt_status. Read-only."""
 
 from decimal import Decimal
 from typing import Any
@@ -23,10 +23,10 @@ class ReceiptStatus(BaseModel):
 
 def receipt_status(conn: psycopg.Connection[Any], po_id: int) -> ReceiptStatus:
     head = conn.execute(
-        "SELECT fully_received FROM trex.po_receipt_status WHERE po_id = %s", (po_id,)
+        "SELECT fully_received FROM mockerp.po_receipt_status WHERE po_id = %s", (po_id,)
     ).fetchone()
     rows = conn.execute(
-        "SELECT po_line_id, part_no, qty_ordered, qty_received FROM trex.po_line_receipt "
+        "SELECT po_line_id, part_no, qty_ordered, qty_received FROM mockerp.po_line_receipt "
         "WHERE po_id = %s ORDER BY line_no",
         (po_id,),
     ).fetchall()

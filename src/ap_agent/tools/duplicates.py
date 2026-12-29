@@ -1,4 +1,4 @@
-"""Duplicate / reissue detection against parked invoices and TREX invoices. Read-only."""
+"""Duplicate / reissue detection against parked invoices and MockERP invoices. Read-only."""
 
 from typing import Any, Literal
 
@@ -39,11 +39,11 @@ def check_duplicate(
     if parked:
         return DuplicateResult(kind="reissue", existing_ref=f"thread:{parked[0]}")
     booked = conn.execute(
-        "SELECT id FROM trex.invoices "
+        "SELECT id FROM mockerp.invoices "
         "WHERE vendor_id = %(v)s AND upper(regexp_replace(invoice_number, %(re)s, '', 'g')) = %(n)s "
         "ORDER BY id LIMIT 1",
         {"v": vendor_id, "re": regex, "n": wanted},
     ).fetchone()
     if booked:
-        return DuplicateResult(kind="reissue", existing_ref=f"trex_invoice:{booked[0]}")
+        return DuplicateResult(kind="reissue", existing_ref=f"mockerp_invoice:{booked[0]}")
     return DuplicateResult(kind="new")

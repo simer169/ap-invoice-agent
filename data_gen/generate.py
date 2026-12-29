@@ -1,4 +1,4 @@
-"""Pure, deterministic generation of the fake trex dataset (no database access).
+"""Pure, deterministic generation of the fake mockerp dataset (no database access).
 
 Same seed -> identical Dataset. Every generated code starts with GEN_PREFIX so the DB layer can
 find and replace exactly the rows it created.

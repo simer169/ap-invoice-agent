@@ -40,13 +40,13 @@ _COLUMNS = (
     "p.thread_id, v.name, p.invoice_number, p.po_number, p.currency, p.total, p.due_date, "
     "p.discount_deadline"
 )
-_FROM = "FROM agent.parked_invoices p LEFT JOIN trex.vendors v ON v.id = p.vendor_id"
+_FROM = "FROM agent.parked_invoices p LEFT JOIN mockerp.vendors v ON v.id = p.vendor_id"
 
-# The one discovery query: WAITING invoices whose PO the receiving simulator/TREX has completed.
+# The one discovery query: WAITING invoices whose PO the receiving simulator/MockERP has completed.
 _RECEIVED_SQL = f"""
 SELECT {_COLUMNS}
 {_FROM}
-JOIN trex.po_receipt_status s ON s.po_number = p.po_number
+JOIN mockerp.po_receipt_status s ON s.po_number = p.po_number
 WHERE p.status = 'WAITING' AND s.fully_received
   AND (p.vendor_id IS NULL OR s.vendor_id = p.vendor_id)
 ORDER BY p.parked_at, p.id

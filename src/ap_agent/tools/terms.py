@@ -39,7 +39,7 @@ def parse_terms(text: str) -> VendorTerms | None:
 
 def load_vendor_terms(conn: psycopg.Connection[Any], vendor_id: int) -> VendorTerms | None:
     row = conn.execute(
-        "SELECT payment_terms_days, discount_pct, discount_days FROM trex.vendors WHERE id = %s",
+        "SELECT payment_terms_days, discount_pct, discount_days FROM mockerp.vendors WHERE id = %s",
         (vendor_id,),
     ).fetchone()
     if row is None:

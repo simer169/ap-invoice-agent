@@ -1,4 +1,4 @@
-"""Small shared helpers for the TREX validation tools. Pure functions, no DB."""
+"""Small shared helpers for the MockERP validation tools. Pure functions, no DB."""
 
 import re
 from decimal import Decimal

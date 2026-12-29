@@ -127,7 +127,7 @@ def conn() -> Iterator[psycopg.Connection]:
 
 def _fingerprint(c: psycopg.Connection) -> tuple[dict[str, int], list[tuple[str, str]]]:
     rows = c.execute(
-        "SELECT po_number, status FROM trex.purchase_orders "
+        "SELECT po_number, status FROM mockerp.purchase_orders "
         "WHERE starts_with(po_number, 'GEN-') ORDER BY po_number"
     ).fetchall()
     return db.counts(c), [(str(a), str(b)) for a, b in rows]
@@ -136,7 +136,7 @@ def _fingerprint(c: psycopg.Connection) -> tuple[dict[str, int], list[tuple[str,
 @pytest.mark.integration
 @needs_db
 def test_rebuild_does_not_duplicate_and_keeps_other_data(conn: psycopg.Connection) -> None:
-    conn.execute("INSERT INTO trex.vendors (vendor_code, name) VALUES ('TEST-KEEP', 'Keep Me')")
+    conn.execute("INSERT INTO mockerp.vendors (vendor_code, name) VALUES ('TEST-KEEP', 'Keep Me')")
     _, first = build(conn, 42)
     _, second = build(conn, 42)
     assert first == second
@@ -150,7 +150,7 @@ def test_rebuild_does_not_duplicate_and_keeps_other_data(conn: psycopg.Connectio
         ),
         "vendor_invoice_history": len(generate(42).history),
     }
-    kept = conn.execute("SELECT count(*) FROM trex.vendors WHERE vendor_code = 'TEST-KEEP'")
+    kept = conn.execute("SELECT count(*) FROM mockerp.vendors WHERE vendor_code = 'TEST-KEEP'")
     assert kept.fetchone() == (1,)
 
 
