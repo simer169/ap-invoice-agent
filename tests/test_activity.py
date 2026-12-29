@@ -224,11 +224,11 @@ def test_parked_then_resumed_then_approved(get: Any) -> None:
     assert (approved["status"], approved["done_by"], approved["person"]) == (
         "approved", "person", "dana",
     )  # fmt: skip
-    attach = _step(body, "attach_to_trex")
+    attach = _step(body, "attach_to_mockerp")
     assert attach["done_by"] == "code" and "dana" in attach["reason"]
     assert body["status"] == "ATTACHED"
     used = _used_edges(body)
-    assert used["wait", "check_receipt"] == 1 and used["attach_to_trex", "__end__"] == 1
+    assert used["wait", "check_receipt"] == 1 and used["attach_to_mockerp", "__end__"] == 1
     times = [s["time"] for s in body["steps"]]
     assert times == sorted(times)
 
@@ -371,7 +371,7 @@ def test_attach_refused_returns_to_review(get: Any) -> None:
     world = FakeWorld()
     world.attach_error = "already paid"
     body = get(Harness(world).run({"decision": "approve", "user": "dana", "note": "ok"})).json()
-    attach = _step(body, "attach_to_trex")
+    attach = _step(body, "attach_to_mockerp")
     assert attach["status"] == "refused" and attach["tool_calls"][0]["status"] == "error"
     assert _step(body, "human_review", 2)["status"] == "waiting"
 

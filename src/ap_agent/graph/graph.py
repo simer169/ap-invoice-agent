@@ -1,7 +1,7 @@
 """Graph wiring.
 
 extract -> validate_vendor -> duplicate_check -> match_po -> check_receipt -> price_check ->
-anomaly_check -> ready -> human_review -> attach_to_trex | reject_decided (both END), hold loops
+anomaly_check -> ready -> human_review -> attach_to_mockerp | reject_decided (both END), hold loops
 with exits to reject (END), exception and park.
 park pauses in `wait`; a resumed WAITING thread loops back to check_receipt.
 exception pauses in `exception_review`: resolve re-runs from validate_vendor with the chosen
@@ -49,13 +49,13 @@ def route_after_review(state: InvoiceState) -> str:
     """approve -> attach, reject -> reject; hold or a refused decision pauses again."""
     if state.get("decision_error"):
         return "human_review"
-    return {"approve": "attach_to_trex", "reject": "reject_decided"}.get(
+    return {"approve": "attach_to_mockerp", "reject": "reject_decided"}.get(
         (state.get("decision") or {}).get("decision", ""), "human_review"
     )
 
 
 def route_after_attach(state: InvoiceState) -> str:
-    """A refused attach (trex invoice already paid/void) pauses for a new decision."""
+    """A refused attach (mockerp invoice already paid/void) pauses for a new decision."""
     return "human_review" if state.get("decision_error") else END
 
 
@@ -90,7 +90,7 @@ def build_graph(
     g.add_conditional_edges("wait", route_after_wait, ["check_receipt", END])
     g.add_edge("ready", "human_review")
     g.add_conditional_edges(
-        "human_review", route_after_review, ["attach_to_trex", "reject_decided", "human_review"]
+        "human_review", route_after_review, ["attach_to_mockerp", "reject_decided", "human_review"]
     )
     g.add_edge("exception", "exception_review")
     g.add_conditional_edges(
@@ -98,6 +98,6 @@ def build_graph(
         route_after_exception_review,
         ["validate_vendor", "reject_decided", "exception_review"],
     )
-    g.add_conditional_edges("attach_to_trex", route_after_attach, [END, "human_review"])
+    g.add_conditional_edges("attach_to_mockerp", route_after_attach, [END, "human_review"])
     g.add_edge("reject_decided", END)
     return g.compile(checkpointer=checkpointer)

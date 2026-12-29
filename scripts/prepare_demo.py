@@ -190,7 +190,7 @@ def _cannot_rerun(conn: psycopg.Connection[Any], star: Star) -> str:
 
 def _fully_received(conn: psycopg.Connection[Any], po_number: str | None) -> bool:
     row = conn.execute(
-        "SELECT fully_received FROM trex.po_receipt_status WHERE po_number = %s", (po_number,)
+        "SELECT fully_received FROM mockerp.po_receipt_status WHERE po_number = %s", (po_number,)
     ).fetchone()
     return bool(row and row[0])
 
@@ -200,7 +200,7 @@ def _undelivered(conn: psycopg.Connection[Any], star: Star) -> list[str]:
     done = {
         r[0]
         for r in conn.execute(
-            "SELECT rr_number FROM trex.receiving_reports WHERE rr_number = ANY(%s)",
+            "SELECT rr_number FROM mockerp.receiving_reports WHERE rr_number = ANY(%s)",
             ([d["rr_number"] for d in todo],),
         ).fetchall()
     }

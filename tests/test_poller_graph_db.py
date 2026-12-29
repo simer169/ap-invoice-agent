@@ -41,17 +41,17 @@ def env() -> Iterator[Env]:
     po_number = f"TPO-{code}"
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
         vendor_id = c.execute(
-            "INSERT INTO trex.vendors (vendor_code, name, payment_terms_days) "
+            "INSERT INTO mockerp.vendors (vendor_code, name, payment_terms_days) "
             "VALUES (%s, %s, 30) RETURNING id",
             (f"T-{code}", f"Poll Test {code}"),
         ).fetchone()[0]  # type: ignore[index]
         po_id = c.execute(
-            "INSERT INTO trex.purchase_orders (po_number, vendor_id, order_date, status, total) "
+            "INSERT INTO mockerp.purchase_orders (po_number, vendor_id, order_date, status, total) "
             "VALUES (%s, %s, '2026-10-01', 'OPEN', 10) RETURNING id",
             (po_number, vendor_id),
         ).fetchone()[0]  # type: ignore[index]
         line_id = c.execute(
-            "INSERT INTO trex.po_lines (po_id, line_no, part_no, qty_ordered, unit_price) "
+            "INSERT INTO mockerp.po_lines (po_id, line_no, part_no, qty_ordered, unit_price) "
             "VALUES (%s, 1, 'P-1', 5, 2) RETURNING id",
             (po_id,),
         ).fetchone()[0]  # type: ignore[index]
@@ -72,22 +72,22 @@ def env() -> Iterator[Env]:
             c.execute("DELETE FROM agent.notifications WHERE thread_id = %s", (thread_id,))
             c.execute("DELETE FROM agent.audit_log WHERE ref = %s", (thread_id,))
             c.execute("DELETE FROM agent.parked_invoices WHERE thread_id = %s", (thread_id,))
-            c.execute("DELETE FROM trex.receiving_reports WHERE po_id = %s", (po_id,))
-            c.execute("DELETE FROM trex.po_lines WHERE po_id = %s", (po_id,))
-            c.execute("DELETE FROM trex.purchase_orders WHERE id = %s", (po_id,))
-            c.execute("DELETE FROM trex.vendors WHERE id = %s", (vendor_id,))
+            c.execute("DELETE FROM mockerp.receiving_reports WHERE po_id = %s", (po_id,))
+            c.execute("DELETE FROM mockerp.po_lines WHERE po_id = %s", (po_id,))
+            c.execute("DELETE FROM mockerp.purchase_orders WHERE id = %s", (po_id,))
+            c.execute("DELETE FROM mockerp.vendors WHERE id = %s", (vendor_id,))
 
 
 def _receive(env: Env) -> None:
     assert DATABASE_URL is not None
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
         rr = c.execute(
-            "INSERT INTO trex.receiving_reports (rr_number, po_id) VALUES (%s, %s) RETURNING id",
+            "INSERT INTO mockerp.receiving_reports (rr_number, po_id) VALUES (%s, %s) RETURNING id",
             (f"RR-{uuid.uuid4().hex[:8]}", env.po_id),
         ).fetchone()
         assert rr
         c.execute(
-            "INSERT INTO trex.receiving_lines (rr_id, po_line_id, qty_received) VALUES (%s, %s, 5)",
+            "INSERT INTO mockerp.receiving_lines (rr_id, po_line_id, qty_received) VALUES (%s, %s, 5)",
             (rr[0], env.line_id),
         )
 

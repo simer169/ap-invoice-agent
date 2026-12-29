@@ -24,6 +24,6 @@ CREATE INDEX IF NOT EXISTS parked_invoices_discount_deadline_idx
 -- Backfill rows parked before this migration (vendor terms as they are now).
 UPDATE agent.parked_invoices p
 SET discount_deadline = p.invoice_date + v.discount_days
-FROM trex.vendors v
+FROM mockerp.vendors v
 WHERE v.id = p.vendor_id AND p.discount_deadline IS NULL AND p.invoice_date IS NOT NULL
   AND v.discount_pct > 0 AND v.discount_days > 0;

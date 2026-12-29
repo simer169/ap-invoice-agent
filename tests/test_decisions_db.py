@@ -42,7 +42,7 @@ def env() -> Iterator[Env]:
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
         migrate(c)
         vendor_id = c.execute(
-            "INSERT INTO trex.vendors (vendor_code, name) VALUES (%s, %s) RETURNING id",
+            "INSERT INTO mockerp.vendors (vendor_code, name) VALUES (%s, %s) RETURNING id",
             (f"ATT-{code}", f"Attach Test {code}"),
         ).fetchone()[0]  # type: ignore[index]
         c.execute(
@@ -55,21 +55,21 @@ def env() -> Iterator[Env]:
         yield Env(vendor_id, thread_id, code)
     finally:
         with psycopg.connect(DATABASE_URL, autocommit=True) as c:
-            c.execute("DELETE FROM trex.invoices WHERE vendor_id = %s", (vendor_id,))
+            c.execute("DELETE FROM mockerp.invoices WHERE vendor_id = %s", (vendor_id,))
             c.execute("DELETE FROM agent.parked_invoices WHERE thread_id = %s", (thread_id,))
-            c.execute("DELETE FROM trex.vendors WHERE id = %s", (vendor_id,))
+            c.execute("DELETE FROM mockerp.vendors WHERE id = %s", (vendor_id,))
 
 
 def _rows(vendor_id: int) -> list[tuple[Any, ...]]:
     assert DATABASE_URL is not None
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
         return c.execute(
-            "SELECT status, attached_at, total FROM trex.invoices WHERE vendor_id = %s",
+            "SELECT status, attached_at, total FROM mockerp.invoices WHERE vendor_id = %s",
             (vendor_id,),
         ).fetchall()
 
 
-def test_attach_twice_creates_one_trex_row_and_marks_parked_attached(env: Env) -> None:
+def test_attach_twice_creates_one_mockerp_row_and_marks_parked_attached(env: Env) -> None:
     assert DATABASE_URL is not None
     attach = prod_deps(DATABASE_URL).attach_invoice
     first = attach(env.thread_id, env.vendor_id, None, INV, "dana", "ok")
@@ -90,7 +90,7 @@ def test_attach_adopts_a_pending_invoice_but_never_touches_a_paid_one(env: Env) 
     attach = prod_deps(DATABASE_URL).attach_invoice
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
         c.execute(
-            "INSERT INTO trex.invoices (vendor_id, invoice_number, invoice_date, total, status) "
+            "INSERT INTO mockerp.invoices (vendor_id, invoice_number, invoice_date, total, status) "
             "VALUES (%s, 'ATT-1', '2026-11-01', 100, 'PENDING')",
             (env.vendor_id,),
         )
@@ -98,7 +98,9 @@ def test_attach_adopts_a_pending_invoice_but_never_touches_a_paid_one(env: Env) 
     assert [r[0] for r in _rows(env.vendor_id)] == ["ATTACHED"]
 
     with psycopg.connect(DATABASE_URL, autocommit=True) as c:
-        c.execute("UPDATE trex.invoices SET status = 'PAID' WHERE vendor_id = %s", (env.vendor_id,))
+        c.execute(
+            "UPDATE mockerp.invoices SET status = 'PAID' WHERE vendor_id = %s", (env.vendor_id,)
+        )
     with pytest.raises(AttachError):
         attach(env.thread_id, env.vendor_id, None, INV, "dana", "")
     assert [r[0] for r in _rows(env.vendor_id)] == ["PAID"]

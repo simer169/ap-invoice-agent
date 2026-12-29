@@ -59,7 +59,7 @@ def test_successful_calls_are_recorded_with_their_node() -> None:
         ("check_receipt", "receipt_status"),
         ("price_check", "price_variance"),
         ("anomaly_check", "anomaly_check"),
-        ("attach_to_trex", "attach_invoice"),
+        ("attach_to_mockerp", "attach_invoice"),
     ]
     assert all(c.status == "ok" and c.error is None and c.duration_ms >= 0 for c in calls)
     assert {c.thread_id for c in calls} == {"invoice-abc"}
@@ -152,7 +152,7 @@ def test_failed_insert_does_not_hide_the_tool_error() -> None:
     world = FakeWorld()
     world.attach_error = "already paid"
     deps = record_tools(world.deps(), _broken_sink)
-    with pytest.raises(AttachError), tool_context("t", "attach_to_trex"):
+    with pytest.raises(AttachError), tool_context("t", "attach_to_mockerp"):
         deps.attach_invoice("t", 7, 11, {"invoice_number": "INV-1"}, "dana", "")
 
 
@@ -184,7 +184,7 @@ def test_graph_results_are_unchanged(name: str, sink: Callable[[ToolCall], None]
     plain = _run(plain_world, None, *resumes)
     recorded = _run(recorded_world, sink, *resumes)
     assert recorded.values == plain.values and recorded.next == plain.next
-    for attr in ("calls", "audits", "parked", "notifications", "decision_audits", "trex"):
+    for attr in ("calls", "audits", "parked", "notifications", "decision_audits", "mockerp"):
         assert getattr(recorded_world, attr) == getattr(plain_world, attr)
 
 

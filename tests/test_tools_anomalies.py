@@ -200,7 +200,7 @@ def _state(vendor_id: int, thread_id: str, pricing: PriceVarianceResult) -> dict
 def _history(c: Any, vendor_id: int, totals: list[str]) -> None:
     for i, t in enumerate(totals):
         c.execute(
-            "INSERT INTO trex.vendor_invoice_history (vendor_id, invoice_number, invoice_date, "
+            "INSERT INTO mockerp.vendor_invoice_history (vendor_id, invoice_number, invoice_date, "
             "currency, total, line_summary, embedding) VALUES (%s, %s, '2026-01-01', 'CAD', %s, "
             "%s, %s::vector)",
             (vendor_id, f"H-{i}", t, "10 x P-1 Widget", to_vector_literal(_fake_embed([""])[0])),
@@ -284,7 +284,7 @@ def test_ground_truth_dev_invoices_get_expected_flag(conn: Any, outcome: str, co
     e = _dev_entry(outcome)
     c = conn
     row = c.execute(
-        "SELECT id, vendor_id FROM trex.purchase_orders WHERE po_number = %s",
+        "SELECT id, vendor_id FROM mockerp.purchase_orders WHERE po_number = %s",
         (e["source_po"],),
     ).fetchone()
     if row is None:

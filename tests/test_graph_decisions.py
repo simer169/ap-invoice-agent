@@ -36,7 +36,10 @@ def test_approve_attaches_once_and_audits_the_user() -> None:
     s = _decide(graph, decision="approve", user="dana", note="ok")
     assert s.status == "ATTACHED" and s.next_nodes == ()
     assert w.attach_calls == 1
-    assert w.trex[(7, "INV-1")]["status"] == "ATTACHED" and w.trex[(7, "INV-1")]["user"] == "dana"
+    assert (
+        w.mockerp[(7, "INV-1")]["status"] == "ATTACHED"
+        and w.mockerp[(7, "INV-1")]["user"] == "dana"
+    )
     assert ("dana", TID, "DECISION_APPROVE") in w.decision_audits
 
 
@@ -81,7 +84,7 @@ def test_block_flag_approve_without_note_is_refused_in_the_graph() -> None:
     graph = _ready(w)
     s = _decide(graph, decision="approve", user="dana", note="")
     assert s.status == "READY" and s.waiting_for == "human_approval"
-    assert w.attach_calls == 0 and w.trex == {}
+    assert w.attach_calls == 0 and w.mockerp == {}
     assert "override reason" in (_state(graph)["decision_error"] or "")
     assert ("dana", TID, "DECISION_REFUSED") in w.decision_audits
 
@@ -98,18 +101,18 @@ def test_unknown_decision_and_missing_user_are_refused() -> None:
     assert w.attach_calls == 0
 
 
-def test_two_approvals_make_one_trex_row() -> None:
+def test_two_approvals_make_one_mockerp_row() -> None:
     w = FakeWorld()
     deps = w.deps()
     for _ in range(2):  # the attach dependency itself is an idempotent upsert
         deps.attach_invoice(TID, 7, 11, {"invoice_number": "INV-1"}, "dana", "")
-    assert len(w.trex) == 1
+    assert len(w.mockerp) == 1
 
 
-def test_attach_refused_when_trex_invoice_is_paid_pauses_for_a_new_decision() -> None:
+def test_attach_refused_when_mockerp_invoice_is_paid_pauses_for_a_new_decision() -> None:
     w = FakeWorld()
     graph = _ready(w)
-    w.attach_error = "trex invoice INV-1 is already paid or void"
+    w.attach_error = "mockerp invoice INV-1 is already paid or void"
     s = _decide(graph, decision="approve", user="dana", note="ok")
     assert s.status == "READY" and s.waiting_for == "human_approval"
     assert "already paid" in (_state(graph)["decision_error"] or "")
@@ -223,7 +226,7 @@ def test_validate_decision_table(kind: Any, state: Any, decision: Any, ok: bool)
 
 
 def test_routers() -> None:
-    assert route_after_review({"decision": {"decision": "approve"}}) == "attach_to_trex"
+    assert route_after_review({"decision": {"decision": "approve"}}) == "attach_to_mockerp"
     assert route_after_review({"decision": {"decision": "reject"}}) == "reject_decided"
     assert route_after_review({"decision": {"decision": "hold"}}) == "human_review"
     assert (

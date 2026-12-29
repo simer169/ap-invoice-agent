@@ -54,14 +54,14 @@ class Deps:
     audit_as: Callable[[str, str, str, dict[str, Any]], None]
     # vendor_id, po_id -> POMatch-like dict with po_number, or None when the PO is not the vendor's
     load_po: Callable[[int, int], dict[str, Any] | None]
-    # thread_id, vendor_id, po_id, invoice dump, user, note -> trex.invoices id (idempotent)
+    # thread_id, vendor_id, po_id, invoice dump, user, note -> mockerp.invoices id (idempotent)
     attach_invoice: Callable[[str, int, int | None, dict[str, Any], str, str], int]
     # thread_id, status, decision, user, note: marks the parked row decided (idempotent)
     record_decision: Callable[[str, str, str, str, str], None]
 
 
 class AttachError(Exception):
-    """The trex invoice exists but is no longer attachable (already PAID or VOID)."""
+    """The mockerp invoice exists but is no longer attachable (already PAID or VOID)."""
 
 
 _UPSERT_PARKED = """
@@ -89,15 +89,15 @@ ON CONFLICT (thread_id) DO UPDATE SET
 """
 
 _ATTACH_INVOICE = """
-INSERT INTO trex.invoices
+INSERT INTO mockerp.invoices
     (vendor_id, po_id, invoice_number, invoice_date, currency, total, status, attached_at)
 VALUES (%(vendor_id)s, %(po_id)s, %(invoice_number)s, %(invoice_date)s, %(currency)s, %(total)s,
         'ATTACHED', now())
 ON CONFLICT (vendor_id, invoice_number) DO UPDATE SET
     status = 'ATTACHED', po_id = EXCLUDED.po_id, invoice_date = EXCLUDED.invoice_date,
     currency = EXCLUDED.currency, total = EXCLUDED.total,
-    attached_at = COALESCE(trex.invoices.attached_at, now())
-WHERE trex.invoices.status IN ('PENDING', 'ATTACHED')
+    attached_at = COALESCE(mockerp.invoices.attached_at, now())
+WHERE mockerp.invoices.status IN ('PENDING', 'ATTACHED')
 RETURNING id
 """
 
@@ -176,7 +176,7 @@ def prod_deps(url: str) -> Deps:
             out = m.model_dump(mode="json")
             row = (
                 conn.execute(
-                    "SELECT po_number FROM trex.purchase_orders WHERE id = %s", (m.po_id,)
+                    "SELECT po_number FROM mockerp.purchase_orders WHERE id = %s", (m.po_id,)
                 ).fetchone()
                 if m.po_id is not None
                 else None
@@ -239,7 +239,7 @@ def prod_deps(url: str) -> Deps:
     def _load_po(vendor_id: int, po_id: int) -> dict[str, Any] | None:
         with db() as conn:
             row = conn.execute(
-                "SELECT po_number FROM trex.purchase_orders WHERE id = %s AND vendor_id = %s",
+                "SELECT po_number FROM mockerp.purchase_orders WHERE id = %s AND vendor_id = %s",
                 (po_id, vendor_id),
             ).fetchone()
         if row is None:
@@ -261,7 +261,7 @@ def prod_deps(url: str) -> Deps:
         user: str,
         note: str,
     ) -> int:
-        """Upsert trex.invoices and mark the parked row ATTACHED in one transaction."""
+        """Upsert mockerp.invoices and mark the parked row ATTACHED in one transaction."""
         params = {
             "vendor_id": vendor_id,
             "po_id": po_id,
@@ -274,7 +274,7 @@ def prod_deps(url: str) -> Deps:
             row = conn.execute(_ATTACH_INVOICE, params).fetchone()  # type: ignore[arg-type]
             if row is None:
                 raise AttachError(
-                    f"trex invoice {params['invoice_number']} is already paid or void"
+                    f"mockerp invoice {params['invoice_number']} is already paid or void"
                 )
             conn.execute(
                 _MARK_DECIDED,

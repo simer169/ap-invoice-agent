@@ -1,6 +1,6 @@
 -- Mock Octopos purchasing system. ALL data is fake.
 
-CREATE TABLE IF NOT EXISTS trex.vendors (
+CREATE TABLE IF NOT EXISTS mockerp.vendors (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     vendor_code        text NOT NULL,
     name               text NOT NULL,
@@ -19,10 +19,10 @@ CREATE TABLE IF NOT EXISTS trex.vendors (
     CONSTRAINT vendors_discount_days_ck CHECK (discount_days >= 0)
 );
 
-CREATE TABLE IF NOT EXISTS trex.purchase_orders (
+CREATE TABLE IF NOT EXISTS mockerp.purchase_orders (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     po_number  text NOT NULL,
-    vendor_id  bigint NOT NULL REFERENCES trex.vendors (id) ON DELETE RESTRICT,
+    vendor_id  bigint NOT NULL REFERENCES mockerp.vendors (id) ON DELETE RESTRICT,
     order_date date NOT NULL,
     status     text NOT NULL DEFAULT 'OPEN',
     currency   text NOT NULL DEFAULT 'CAD',
@@ -33,11 +33,11 @@ CREATE TABLE IF NOT EXISTS trex.purchase_orders (
     CONSTRAINT purchase_orders_currency_ck CHECK (currency IN ('CAD', 'USD'))
 );
 -- FK index: list a vendor's POs; also speeds up vendor deletes (RESTRICT check).
-CREATE INDEX IF NOT EXISTS purchase_orders_vendor_id_idx ON trex.purchase_orders (vendor_id);
+CREATE INDEX IF NOT EXISTS purchase_orders_vendor_id_idx ON mockerp.purchase_orders (vendor_id);
 
-CREATE TABLE IF NOT EXISTS trex.po_lines (
+CREATE TABLE IF NOT EXISTS mockerp.po_lines (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    po_id       bigint NOT NULL REFERENCES trex.purchase_orders (id) ON DELETE CASCADE,
+    po_id       bigint NOT NULL REFERENCES mockerp.purchase_orders (id) ON DELETE CASCADE,
     line_no     integer NOT NULL,
     part_no     text NOT NULL,
     description text,
@@ -49,33 +49,33 @@ CREATE TABLE IF NOT EXISTS trex.po_lines (
 );
 -- FK index on po_id is provided by the unique (po_id, line_no) constraint (leading column).
 
-CREATE TABLE IF NOT EXISTS trex.receiving_reports (
+CREATE TABLE IF NOT EXISTS mockerp.receiving_reports (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     rr_number   text NOT NULL,
-    po_id       bigint NOT NULL REFERENCES trex.purchase_orders (id) ON DELETE CASCADE,
+    po_id       bigint NOT NULL REFERENCES mockerp.purchase_orders (id) ON DELETE CASCADE,
     received_at timestamptz NOT NULL DEFAULT now(),
     received_by text,
     CONSTRAINT receiving_reports_rr_number_uq UNIQUE (rr_number)
 );
 -- FK index: find all receipts for a PO (three-way match).
-CREATE INDEX IF NOT EXISTS receiving_reports_po_id_idx ON trex.receiving_reports (po_id);
+CREATE INDEX IF NOT EXISTS receiving_reports_po_id_idx ON mockerp.receiving_reports (po_id);
 
-CREATE TABLE IF NOT EXISTS trex.receiving_lines (
+CREATE TABLE IF NOT EXISTS mockerp.receiving_lines (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    rr_id        bigint NOT NULL REFERENCES trex.receiving_reports (id) ON DELETE CASCADE,
-    po_line_id   bigint NOT NULL REFERENCES trex.po_lines (id) ON DELETE RESTRICT,
+    rr_id        bigint NOT NULL REFERENCES mockerp.receiving_reports (id) ON DELETE CASCADE,
+    po_line_id   bigint NOT NULL REFERENCES mockerp.po_lines (id) ON DELETE RESTRICT,
     qty_received numeric(12,3) NOT NULL,
     CONSTRAINT receiving_lines_qty_ck CHECK (qty_received > 0)
 );
 -- FK index: load the lines of a receiving report.
-CREATE INDEX IF NOT EXISTS receiving_lines_rr_id_idx ON trex.receiving_lines (rr_id);
+CREATE INDEX IF NOT EXISTS receiving_lines_rr_id_idx ON mockerp.receiving_lines (rr_id);
 -- FK index: sum received qty per PO line (used by the receipt views).
-CREATE INDEX IF NOT EXISTS receiving_lines_po_line_id_idx ON trex.receiving_lines (po_line_id);
+CREATE INDEX IF NOT EXISTS receiving_lines_po_line_id_idx ON mockerp.receiving_lines (po_line_id);
 
-CREATE TABLE IF NOT EXISTS trex.invoices (
+CREATE TABLE IF NOT EXISTS mockerp.invoices (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    vendor_id      bigint NOT NULL REFERENCES trex.vendors (id) ON DELETE RESTRICT,
-    po_id          bigint REFERENCES trex.purchase_orders (id) ON DELETE RESTRICT,
+    vendor_id      bigint NOT NULL REFERENCES mockerp.vendors (id) ON DELETE RESTRICT,
+    po_id          bigint REFERENCES mockerp.purchase_orders (id) ON DELETE RESTRICT,
     invoice_number text NOT NULL,
     invoice_date   date NOT NULL,
     currency       text NOT NULL DEFAULT 'CAD',
@@ -88,11 +88,11 @@ CREATE TABLE IF NOT EXISTS trex.invoices (
 );
 -- FK index on vendor_id is provided by the unique (vendor_id, invoice_number) constraint.
 -- FK index: find invoices attached to a PO.
-CREATE INDEX IF NOT EXISTS invoices_po_id_idx ON trex.invoices (po_id);
+CREATE INDEX IF NOT EXISTS invoices_po_id_idx ON mockerp.invoices (po_id);
 
-CREATE TABLE IF NOT EXISTS trex.vendor_invoice_history (
+CREATE TABLE IF NOT EXISTS mockerp.vendor_invoice_history (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    vendor_id      bigint NOT NULL REFERENCES trex.vendors (id) ON DELETE RESTRICT,
+    vendor_id      bigint NOT NULL REFERENCES mockerp.vendors (id) ON DELETE RESTRICT,
     invoice_number text NOT NULL,
     invoice_date   date NOT NULL,
     currency       text NOT NULL DEFAULT 'CAD',
@@ -102,4 +102,4 @@ CREATE TABLE IF NOT EXISTS trex.vendor_invoice_history (
 );
 -- FK index: pull a vendor's past invoices for duplicate / anomaly checks.
 CREATE INDEX IF NOT EXISTS vendor_invoice_history_vendor_id_idx
-    ON trex.vendor_invoice_history (vendor_id);
+    ON mockerp.vendor_invoice_history (vendor_id);

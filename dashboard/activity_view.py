@@ -58,7 +58,7 @@ def outcome(a: InvoiceActivity) -> str:
     if a.status == "ATTACHED":
         who = _by_person(a, "approved")
         by = f" by {who.person}" if who else ""
-        return f"Approved{by} and attached to TREX. No payment was started."
+        return f"Approved{by} and attached to MockERP. No payment was started."
     if a.status == "REJECTED":
         who = _by_person(a, "rejected")
         if who:
@@ -110,7 +110,7 @@ def _parked(a: InvoiceActivity) -> str:
 
 
 def metrics(a: InvoiceActivity) -> list[Metric]:
-    # attach_invoice writes to TREX, so it is not a lookup.
+    # attach_invoice writes to MockERP, so it is not a lookup.
     n = sum(1 for s in a.steps for c in s.tool_calls if c.tool != "attach_invoice")
     missing = any(s.tool_calls_note for s in a.steps)
     lookups = f"at least {n}" if n and missing else "Not recorded" if missing else str(n)

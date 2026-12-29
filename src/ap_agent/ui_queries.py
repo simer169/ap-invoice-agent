@@ -274,9 +274,9 @@ _PO_SQL = """
 SELECT po.po_number, po.vendor_id, v.name, po.order_date, po.status, po.currency, po.total,
        COALESCE(s.fully_received, false), COALESCE(s.lines_total, 0),
        COALESCE(s.lines_fully_received, 0)
-FROM trex.purchase_orders po
-JOIN trex.vendors v ON v.id = po.vendor_id
-LEFT JOIN trex.po_receipt_status s ON s.po_id = po.id
+FROM mockerp.purchase_orders po
+JOIN mockerp.vendors v ON v.id = po.vendor_id
+LEFT JOIN mockerp.po_receipt_status s ON s.po_id = po.id
 """
 
 
@@ -296,12 +296,12 @@ def _po_summary(r: tuple[Any, ...]) -> POSummary:
 
 
 def list_po_statuses(conn: psycopg.Connection[Any]) -> list[str]:
-    rows = conn.execute("SELECT DISTINCT status FROM trex.purchase_orders ORDER BY status")
+    rows = conn.execute("SELECT DISTINCT status FROM mockerp.purchase_orders ORDER BY status")
     return [str(r[0]) for r in rows.fetchall()]
 
 
 def list_vendor_options(conn: psycopg.Connection[Any]) -> list[VendorOption]:
-    rows = conn.execute("SELECT id, name FROM trex.vendors ORDER BY name").fetchall()
+    rows = conn.execute("SELECT id, name FROM mockerp.vendors ORDER BY name").fetchall()
     return [VendorOption(id=r[0], name=r[1]) for r in rows]
 
 
@@ -326,17 +326,17 @@ def get_po_detail(
     lines = conn.execute(
         "SELECT plr.line_no, plr.part_no, pl.description, pl.unit_price, plr.qty_ordered, "
         "plr.qty_received, plr.fully_received "
-        "FROM trex.po_line_receipt plr JOIN trex.po_lines pl ON pl.id = plr.po_line_id "
-        "JOIN trex.purchase_orders po ON po.id = plr.po_id "
+        "FROM mockerp.po_line_receipt plr JOIN mockerp.po_lines pl ON pl.id = plr.po_line_id "
+        "JOIN mockerp.purchase_orders po ON po.id = plr.po_id "
         "WHERE po.po_number = %s ORDER BY plr.line_no",
         (po_number,),
     ).fetchall()
     rr_rows = conn.execute(
         "SELECT rr.id, rr.rr_number, rr.received_at, rr.received_by, pl.line_no, pl.part_no, "
         "rl.qty_received "
-        "FROM trex.receiving_reports rr JOIN trex.purchase_orders po ON po.id = rr.po_id "
-        "LEFT JOIN trex.receiving_lines rl ON rl.rr_id = rr.id "
-        "LEFT JOIN trex.po_lines pl ON pl.id = rl.po_line_id "
+        "FROM mockerp.receiving_reports rr JOIN mockerp.purchase_orders po ON po.id = rr.po_id "
+        "LEFT JOIN mockerp.receiving_lines rl ON rl.rr_id = rr.id "
+        "LEFT JOIN mockerp.po_lines pl ON pl.id = rl.po_line_id "
         "WHERE po.po_number = %s ORDER BY rr.received_at, rr.id, pl.line_no",
         (po_number,),
     ).fetchall()
@@ -375,7 +375,7 @@ def list_vendors(conn: psycopg.Connection[Any]) -> list[VendorRow]:
         "SELECT v.id, v.vendor_code, v.name, v.currency, v.payment_terms_days, v.discount_pct, "
         "v.discount_days, v.active, COUNT(h.id), AVG(h.total)::numeric(12,2), MIN(h.total), "
         "MAX(h.total) "
-        "FROM trex.vendors v LEFT JOIN trex.vendor_invoice_history h ON h.vendor_id = v.id "
+        "FROM mockerp.vendors v LEFT JOIN mockerp.vendor_invoice_history h ON h.vendor_id = v.id "
         "GROUP BY v.id ORDER BY v.name"
     ).fetchall()
     return [
@@ -414,14 +414,17 @@ SELECT p.thread_id, p.status, p.s3_key, p.vendor_id, v.name, p.invoice_number, p
        p.po_id, p.po_number, p.currency, p.total, p.due_date, p.discount_deadline, p.anomalies,
        p.anomaly_report, p.review_json, p.extracted_json, p.decided_by, p.decided_at, p.decision,
        p.decision_note
-FROM agent.parked_invoices p LEFT JOIN trex.vendors v ON v.id = p.vendor_id
+FROM agent.parked_invoices p LEFT JOIN mockerp.vendors v ON v.id = p.vendor_id
 """
 
-_CARD_SQL = _CARD_SELECT + """
+_CARD_SQL = (
+    _CARD_SELECT
+    + """
 WHERE p.status = ANY(%(statuses)s)
 ORDER BY {order}
 LIMIT %(n)s
 """
+)
 
 
 class FlagChip(BaseModel):
@@ -657,14 +660,14 @@ def approval_counts(conn: psycopg.Connection[Any]) -> dict[str, int]:
 def card_po_lines(
     conn: psycopg.Connection[Any], po_number: str | None, billed: dict[str, Decimal]
 ) -> list[CardLine]:
-    """The card's PO lines: ordered vs received (from TREX) vs billed (from the invoice)."""
+    """The card's PO lines: ordered vs received (from MockERP) vs billed (from the invoice)."""
     if not po_number:
         return []
     rows = conn.execute(
         "SELECT plr.line_no, plr.part_no, pl.description, pl.unit_price, plr.qty_ordered, "
         "plr.qty_received, plr.fully_received "
-        "FROM trex.po_line_receipt plr JOIN trex.po_lines pl ON pl.id = plr.po_line_id "
-        "JOIN trex.purchase_orders po ON po.id = plr.po_id "
+        "FROM mockerp.po_line_receipt plr JOIN mockerp.po_lines pl ON pl.id = plr.po_line_id "
+        "JOIN mockerp.purchase_orders po ON po.id = plr.po_id "
         "WHERE po.po_number = %s ORDER BY plr.line_no",
         (po_number,),
     ).fetchall()
@@ -687,7 +690,7 @@ def card_po_lines(
 
 
 class PayableInvoice(BaseModel):
-    """An invoice a human approved (attached in TREX) and TREX has not yet marked paid."""
+    """An invoice a human approved (attached in MockERP) and MockERP has not yet marked paid."""
 
     thread_id: str
     vendor_id: int
@@ -707,8 +710,8 @@ _PAYABLE_SQL = """
 SELECT p.thread_id, v.id, v.vendor_code, v.name, p.invoice_number, p.invoice_date, p.po_number,
        p.due_date, p.currency, p.total, p.decided_by, p.decided_at
 FROM agent.parked_invoices p
-JOIN trex.vendors v ON v.id = p.vendor_id
-JOIN trex.invoices t ON t.vendor_id = p.vendor_id AND t.invoice_number = p.invoice_number
+JOIN mockerp.vendors v ON v.id = p.vendor_id
+JOIN mockerp.invoices t ON t.vendor_id = p.vendor_id AND t.invoice_number = p.invoice_number
 WHERE p.status = 'ATTACHED' AND p.decision = 'approve' AND t.status = 'ATTACHED'
   AND p.total IS NOT NULL AND p.currency IS NOT NULL
   AND (%(ids)s::text[] IS NULL OR p.thread_id = ANY(%(ids)s))
@@ -848,7 +851,7 @@ def activity_rows(
             (thread_id,),
         ).fetchone()
         receipts = cur.execute(
-            "SELECT rr_number, received_at FROM trex.receiving_reports WHERE po_id = %s "
+            "SELECT rr_number, received_at FROM mockerp.receiving_reports WHERE po_id = %s "
             "ORDER BY received_at, id",
             (po_id,),
         ).fetchall()

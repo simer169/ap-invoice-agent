@@ -375,7 +375,7 @@ def load_history_stats(
     conn: psycopg.Connection[Any], vendor_id: int, currency: str | None
 ) -> HistoryStats:
     row = conn.execute(
-        "SELECT count(*), avg(total), stddev_samp(total) FROM trex.vendor_invoice_history "
+        "SELECT count(*), avg(total), stddev_samp(total) FROM mockerp.vendor_invoice_history "
         "WHERE vendor_id = %s AND currency = %s",
         (vendor_id, currency),
     ).fetchone()
@@ -389,7 +389,7 @@ def load_similar(
     lit = to_vector_literal(vec)
     rows = conn.execute(
         "SELECT invoice_number, invoice_date, total, currency, embedding <=> %s::vector AS dist "
-        "FROM trex.vendor_invoice_history "
+        "FROM mockerp.vendor_invoice_history "
         "WHERE vendor_id = %s AND currency = %s AND embedding IS NOT NULL "
         "ORDER BY dist LIMIT %s",
         (lit, vendor_id, currency, SIMILAR_K),
@@ -448,7 +448,7 @@ def check_anomalies(
     )
 
     vrow = conn.execute(
-        "SELECT name, currency FROM trex.vendors WHERE id = %s", (vendor_id,)
+        "SELECT name, currency FROM mockerp.vendors WHERE id = %s", (vendor_id,)
     ).fetchone()
     vendor_name, vendor_currency = (
         (vrow[0], vrow[1]) if vrow else (invoice.get("vendor_name", ""), None)

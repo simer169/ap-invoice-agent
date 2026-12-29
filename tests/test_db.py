@@ -38,7 +38,7 @@ def conn() -> Iterator[psycopg.Connection]:
 
 def _vendor(c: psycopg.Connection) -> int:
     row = c.execute(
-        "INSERT INTO trex.vendors (vendor_code, name) VALUES ('TEST-V1', 'Test Vendor') "
+        "INSERT INTO mockerp.vendors (vendor_code, name) VALUES ('TEST-V1', 'Test Vendor') "
         "RETURNING id"
     ).fetchone()
     assert row
@@ -54,10 +54,27 @@ def test_migrations_run_twice(conn: psycopg.Connection) -> None:
     assert {p.name for p in MIGRATIONS_DIR.glob("*.sql")} <= recorded
 
 
+def test_old_purchasing_schema_is_renamed_with_its_data(conn: psycopg.Connection) -> None:
+    vid = _vendor(conn)
+    conn.execute(
+        "INSERT INTO agent.audit_log (actor, action, ref) "
+        "VALUES ('agent', 'NODE_attach_to_old_erp', 'test-rename')"
+    )
+    conn.execute("ALTER SCHEMA mockerp RENAME TO old_erp")
+    sql = (MIGRATIONS_DIR / "000_rename_purchasing_schema.sql").read_text(encoding="utf-8")
+    for _ in range(2):  # the second run finds nothing to do
+        conn.execute(sql)  # type: ignore[arg-type]
+    name = conn.execute("SELECT name FROM mockerp.vendors WHERE id = %s", (vid,)).fetchone()
+    assert name == ("Test Vendor",)
+    assert conn.execute("SELECT to_regnamespace('old_erp')").fetchone() == (None,)
+    action = conn.execute("SELECT action FROM agent.audit_log WHERE ref = 'test-rename'").fetchone()
+    assert action == ("NODE_attach_to_mockerp",)
+
+
 def test_duplicate_vendor_invoice_rejected(conn: psycopg.Connection) -> None:
     vid = _vendor(conn)
     sql = (
-        "INSERT INTO trex.invoices (vendor_id, invoice_number, invoice_date, total) "
+        "INSERT INTO mockerp.invoices (vendor_id, invoice_number, invoice_date, total) "
         "VALUES (%s, 'INV-1', '2026-01-01', 100.00)"
     )
     conn.execute(sql, (vid,))
@@ -69,7 +86,7 @@ def test_duplicate_vendor_invoice_rejected(conn: psycopg.Connection) -> None:
 def _status(conn: psycopg.Connection, po_id: int) -> tuple[int, int, bool]:
     row = conn.execute(
         "SELECT lines_total, lines_fully_received, fully_received "
-        "FROM trex.po_receipt_status WHERE po_id = %s",
+        "FROM mockerp.po_receipt_status WHERE po_id = %s",
         (po_id,),
     ).fetchone()
     assert row
@@ -79,7 +96,7 @@ def _status(conn: psycopg.Connection, po_id: int) -> tuple[int, int, bool]:
 def test_receipt_view_fully_received_only_after_all_lines(conn: psycopg.Connection) -> None:
     vid = _vendor(conn)
     row = conn.execute(
-        "INSERT INTO trex.purchase_orders (po_number, vendor_id, order_date) "
+        "INSERT INTO mockerp.purchase_orders (po_number, vendor_id, order_date) "
         "VALUES ('TEST-PO-1', %s, '2026-01-01') RETURNING id",
         (vid,),
     ).fetchone()
@@ -88,14 +105,14 @@ def test_receipt_view_fully_received_only_after_all_lines(conn: psycopg.Connecti
     line_ids = []
     for n, qty in ((1, "10"), (2, "5")):
         r = conn.execute(
-            "INSERT INTO trex.po_lines (po_id, line_no, part_no, qty_ordered, unit_price) "
+            "INSERT INTO mockerp.po_lines (po_id, line_no, part_no, qty_ordered, unit_price) "
             "VALUES (%s, %s, %s, %s, 1.00) RETURNING id",
             (po_id, n, f"P{n}", Decimal(qty)),
         ).fetchone()
         assert r
         line_ids.append(int(r[0]))
     r = conn.execute(
-        "INSERT INTO trex.receiving_reports (rr_number, po_id) VALUES ('TEST-RR-1', %s) "
+        "INSERT INTO mockerp.receiving_reports (rr_number, po_id) VALUES ('TEST-RR-1', %s) "
         "RETURNING id",
         (po_id,),
     ).fetchone()
@@ -104,7 +121,7 @@ def test_receipt_view_fully_received_only_after_all_lines(conn: psycopg.Connecti
 
     def receive(line_id: int, qty: str) -> None:
         conn.execute(
-            "INSERT INTO trex.receiving_lines (rr_id, po_line_id, qty_received) "
+            "INSERT INTO mockerp.receiving_lines (rr_id, po_line_id, qty_received) "
             "VALUES (%s, %s, %s)",
             (rr_id, line_id, Decimal(qty)),
         )
@@ -118,7 +135,7 @@ def test_receipt_view_fully_received_only_after_all_lines(conn: psycopg.Connecti
     assert _status(conn, po_id) == (2, 2, True)  # all lines received
 
     per_line = conn.execute(
-        "SELECT line_no, qty_ordered, qty_received FROM trex.po_line_receipt "
+        "SELECT line_no, qty_ordered, qty_received FROM mockerp.po_line_receipt "
         "WHERE po_id = %s ORDER BY line_no",
         (po_id,),
     ).fetchall()
@@ -131,7 +148,7 @@ def test_receipt_view_fully_received_only_after_all_lines(conn: psycopg.Connecti
 def test_po_without_lines_is_not_fully_received(conn: psycopg.Connection) -> None:
     vid = _vendor(conn)
     row = conn.execute(
-        "INSERT INTO trex.purchase_orders (po_number, vendor_id, order_date) "
+        "INSERT INTO mockerp.purchase_orders (po_number, vendor_id, order_date) "
         "VALUES ('TEST-PO-2', %s, '2026-01-01') RETURNING id",
         (vid,),
     ).fetchone()

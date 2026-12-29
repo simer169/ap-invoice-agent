@@ -107,7 +107,7 @@ def find_vendor(
     conn: psycopg.Connection[Any], vendor_name: str, from_address: str | None
 ) -> VendorMatch:
     rows = conn.execute(
-        "SELECT id, name, email_domain FROM trex.vendors WHERE active ORDER BY id"
+        "SELECT id, name, email_domain FROM mockerp.vendors WHERE active ORDER BY id"
     ).fetchall()
     vendors = [VendorRef(id=r[0], name=r[1], email_domain=r[2]) for r in rows]
     return pick_vendor(vendors, vendor_name, from_address)

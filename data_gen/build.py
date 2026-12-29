@@ -1,4 +1,4 @@
-"""Fill the trex schema with deterministic FAKE data.
+"""Fill the mockerp schema with deterministic FAKE data.
 
 uv run python -m data_gen.build --seed 42
 """
@@ -42,7 +42,7 @@ def format_table(rows: dict[str, int]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Generate fake trex data (idempotent rebuild).")
+    parser = argparse.ArgumentParser(description="Generate fake mockerp data (idempotent rebuild).")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args(argv)
 

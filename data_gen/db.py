@@ -7,7 +7,7 @@ import psycopg
 
 from data_gen.generate import GEN_PREFIX, Dataset
 
-_GEN_VENDORS = "SELECT id FROM trex.vendors WHERE starts_with(vendor_code, %(p)s)"
+_GEN_VENDORS = "SELECT id FROM mockerp.vendors WHERE starts_with(vendor_code, %(p)s)"
 
 
 def clean(conn: psycopg.Connection) -> None:
@@ -17,10 +17,12 @@ def clean(conn: psycopg.Connection) -> None:
     references a GEN- vendor/PO, the RESTRICT foreign key fails loudly instead.
     """
     p = {"p": GEN_PREFIX}
-    conn.execute(f"DELETE FROM trex.vendor_invoice_history WHERE vendor_id IN ({_GEN_VENDORS})", p)
-    conn.execute("DELETE FROM trex.receiving_reports WHERE starts_with(rr_number, %(p)s)", p)
-    conn.execute("DELETE FROM trex.purchase_orders WHERE starts_with(po_number, %(p)s)", p)
-    conn.execute("DELETE FROM trex.vendors WHERE starts_with(vendor_code, %(p)s)", p)
+    conn.execute(
+        f"DELETE FROM mockerp.vendor_invoice_history WHERE vendor_id IN ({_GEN_VENDORS})", p
+    )
+    conn.execute("DELETE FROM mockerp.receiving_reports WHERE starts_with(rr_number, %(p)s)", p)
+    conn.execute("DELETE FROM mockerp.purchase_orders WHERE starts_with(po_number, %(p)s)", p)
+    conn.execute("DELETE FROM mockerp.vendors WHERE starts_with(vendor_code, %(p)s)", p)
 
 
 def _one(conn: psycopg.Connection, sql: str, params: dict[str, object]) -> int:
@@ -36,7 +38,7 @@ def load(conn: psycopg.Connection, ds: Dataset) -> None:
         vendor_ids[v.vendor_code] = _one(
             conn,
             """
-            INSERT INTO trex.vendors (vendor_code, name, email_domain, currency,
+            INSERT INTO mockerp.vendors (vendor_code, name, email_domain, currency,
                 payment_terms_days, discount_pct, discount_days, bank_ref)
             VALUES (%(vendor_code)s, %(name)s, %(email_domain)s, %(currency)s,
                 %(payment_terms_days)s, %(discount_pct)s, %(discount_days)s, %(bank_ref)s)
@@ -54,7 +56,7 @@ def load(conn: psycopg.Connection, ds: Dataset) -> None:
         po_id = _one(
             conn,
             """
-            INSERT INTO trex.purchase_orders (po_number, vendor_id, order_date, status,
+            INSERT INTO mockerp.purchase_orders (po_number, vendor_id, order_date, status,
                 currency, total)
             VALUES (%(po_number)s, %(vendor_id)s, %(order_date)s, %(status)s,
                 %(currency)s, %(total)s)
@@ -77,7 +79,7 @@ def load(conn: psycopg.Connection, ds: Dataset) -> None:
             line_ids[ln.line_no] = _one(
                 conn,
                 """
-                INSERT INTO trex.po_lines (po_id, line_no, part_no, description,
+                INSERT INTO mockerp.po_lines (po_id, line_no, part_no, description,
                     qty_ordered, unit_price)
                 VALUES (%(po_id)s, %(line_no)s, %(part_no)s, %(description)s,
                     %(qty_ordered)s, %(unit_price)s)
@@ -90,7 +92,7 @@ def load(conn: psycopg.Connection, ds: Dataset) -> None:
             )
         for r in po.receipts:
             row = conn.execute(
-                "INSERT INTO trex.receiving_reports (rr_number, po_id, received_at, received_by) "
+                "INSERT INTO mockerp.receiving_reports (rr_number, po_id, received_at, received_by) "
                 "VALUES (%s, %s, %s, %s) ON CONFLICT (rr_number) DO NOTHING RETURNING id",
                 (r.rr_number, po_id, r.received_at, r.received_by),
             ).fetchone()
@@ -98,14 +100,14 @@ def load(conn: psycopg.Connection, ds: Dataset) -> None:
                 continue
             for rl in r.lines:
                 conn.execute(
-                    "INSERT INTO trex.receiving_lines (rr_id, po_line_id, qty_received) "
+                    "INSERT INTO mockerp.receiving_lines (rr_id, po_line_id, qty_received) "
                     "VALUES (%s, %s, %s)",
                     (row[0], line_ids[rl.line_no], rl.qty),
                 )
 
     for h in ds.history:
         conn.execute(
-            "INSERT INTO trex.vendor_invoice_history (vendor_id, invoice_number, invoice_date, "
+            "INSERT INTO mockerp.vendor_invoice_history (vendor_id, invoice_number, invoice_date, "
             "currency, total, line_summary) VALUES (%s, %s, %s, %s, %s, %s)",
             (
                 vendor_ids[h.vendor_code],
@@ -121,15 +123,15 @@ def load(conn: psycopg.Connection, ds: Dataset) -> None:
 def counts(conn: psycopg.Connection) -> dict[str, int]:
     """Row counts of GEN- data per table."""
     p = {"p": GEN_PREFIX}
-    po_ids = "SELECT id FROM trex.purchase_orders WHERE starts_with(po_number, %(p)s)"
+    po_ids = "SELECT id FROM mockerp.purchase_orders WHERE starts_with(po_number, %(p)s)"
     queries = {
-        "vendors": "SELECT count(*) FROM trex.vendors WHERE starts_with(vendor_code, %(p)s)",
+        "vendors": "SELECT count(*) FROM mockerp.vendors WHERE starts_with(vendor_code, %(p)s)",
         "purchase_orders": f"SELECT count(*) FROM ({po_ids}) x",
-        "po_lines": f"SELECT count(*) FROM trex.po_lines WHERE po_id IN ({po_ids})",
-        "receiving_reports": f"SELECT count(*) FROM trex.receiving_reports WHERE po_id IN ({po_ids})",
-        "receiving_lines": "SELECT count(*) FROM trex.receiving_lines rl JOIN "
-        f"trex.receiving_reports rr ON rr.id = rl.rr_id WHERE rr.po_id IN ({po_ids})",
-        "vendor_invoice_history": "SELECT count(*) FROM trex.vendor_invoice_history "
+        "po_lines": f"SELECT count(*) FROM mockerp.po_lines WHERE po_id IN ({po_ids})",
+        "receiving_reports": f"SELECT count(*) FROM mockerp.receiving_reports WHERE po_id IN ({po_ids})",
+        "receiving_lines": "SELECT count(*) FROM mockerp.receiving_lines rl JOIN "
+        f"mockerp.receiving_reports rr ON rr.id = rl.rr_id WHERE rr.po_id IN ({po_ids})",
+        "vendor_invoice_history": "SELECT count(*) FROM mockerp.vendor_invoice_history "
         f"WHERE vendor_id IN ({_GEN_VENDORS})",
     }
     return {k: _one(conn, q, p) for k, q in queries.items()}
@@ -137,7 +139,7 @@ def counts(conn: psycopg.Connection) -> dict[str, int]:
 
 def status_counts(conn: psycopg.Connection) -> dict[str, int]:
     rows = conn.execute(
-        "SELECT status, count(*) FROM trex.purchase_orders "
+        "SELECT status, count(*) FROM mockerp.purchase_orders "
         "WHERE starts_with(po_number, %s) GROUP BY status ORDER BY status",
         (GEN_PREFIX,),
     ).fetchall()

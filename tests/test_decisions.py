@@ -45,7 +45,7 @@ def test_second_approve_is_refused_and_creates_no_second_row() -> None:
     submit_decision(TID, {"decision": "approve", "user": "dana", "note": ""}, graph=g)
     with pytest.raises(DecisionError, match="not waiting for a decision"):
         submit_decision(TID, {"decision": "approve", "user": "dana", "note": ""}, graph=g)
-    assert w.attach_calls == 1 and len(w.trex) == 1
+    assert w.attach_calls == 1 and len(w.mockerp) == 1
 
 
 def test_block_flag_without_note_is_refused_and_nothing_runs() -> None:

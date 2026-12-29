@@ -34,8 +34,8 @@ def apply_day(conn: psycopg.Connection, day: date, schedule: list[dict[str, obje
             continue
         po_number = str(d["po_number"])
         row = conn.execute(
-            "INSERT INTO trex.receiving_reports (rr_number, po_id, received_at, received_by) "
-            "SELECT %s, id, %s, %s FROM trex.purchase_orders WHERE po_number = %s "
+            "INSERT INTO mockerp.receiving_reports (rr_number, po_id, received_at, received_by) "
+            "SELECT %s, id, %s, %s FROM mockerp.purchase_orders WHERE po_number = %s "
             "ON CONFLICT (rr_number) DO NOTHING RETURNING id",
             (d["rr_number"], d["received_at"], d["received_by"], po_number),
         ).fetchone()
@@ -45,9 +45,9 @@ def apply_day(conn: psycopg.Connection, day: date, schedule: list[dict[str, obje
         assert isinstance(lines, list)
         for ln in lines:
             conn.execute(
-                "INSERT INTO trex.receiving_lines (rr_id, po_line_id, qty_received) "
-                "SELECT %s, pl.id, %s FROM trex.po_lines pl "
-                "JOIN trex.purchase_orders po ON po.id = pl.po_id "
+                "INSERT INTO mockerp.receiving_lines (rr_id, po_line_id, qty_received) "
+                "SELECT %s, pl.id, %s FROM mockerp.po_lines pl "
+                "JOIN mockerp.purchase_orders po ON po.id = pl.po_id "
                 "WHERE po.po_number = %s AND pl.line_no = %s",
                 (row[0], ln["qty"], po_number, ln["line_no"]),
             )
@@ -58,11 +58,11 @@ def apply_day(conn: psycopg.Connection, day: date, schedule: list[dict[str, obje
 
     for po_number in touched:
         old = conn.execute(
-            "SELECT status FROM trex.purchase_orders WHERE po_number = %s", (po_number,)
+            "SELECT status FROM mockerp.purchase_orders WHERE po_number = %s", (po_number,)
         ).fetchone()
         new = conn.execute(
-            "UPDATE trex.purchase_orders po SET status = CASE WHEN s.fully_received "
-            "THEN 'RECEIVED' ELSE 'PARTIAL' END FROM trex.po_receipt_status s "
+            "UPDATE mockerp.purchase_orders po SET status = CASE WHEN s.fully_received "
+            "THEN 'RECEIVED' ELSE 'PARTIAL' END FROM mockerp.po_receipt_status s "
             "WHERE s.po_id = po.id AND po.po_number = %s AND po.status <> 'CLOSED' "
             "AND po.status <> CASE WHEN s.fully_received THEN 'RECEIVED' ELSE 'PARTIAL' END "
             "RETURNING po.status",

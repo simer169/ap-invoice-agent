@@ -63,7 +63,7 @@ def backfill(conn: psycopg.Connection[Any], embed: Any = embed_texts) -> int:
     while True:
         rows = conn.execute(
             "SELECT h.id, v.name, h.line_summary, h.total, h.currency "
-            "FROM trex.vendor_invoice_history h JOIN trex.vendors v ON v.id = h.vendor_id "
+            "FROM mockerp.vendor_invoice_history h JOIN mockerp.vendors v ON v.id = h.vendor_id "
             "WHERE h.embedding IS NULL ORDER BY h.id LIMIT %s",
             (BATCH_SIZE,),
         ).fetchall()
@@ -72,7 +72,7 @@ def backfill(conn: psycopg.Connection[Any], embed: Any = embed_texts) -> int:
         texts = [summary_text(r[1], r[2] or "", r[3], r[4]) for r in rows]
         for row, vec in zip(rows, embed(texts), strict=True):
             conn.execute(
-                "UPDATE trex.vendor_invoice_history SET embedding = %s::vector "
+                "UPDATE mockerp.vendor_invoice_history SET embedding = %s::vector "
                 "WHERE id = %s AND embedding IS NULL",
                 (to_vector_literal(vec), row[0]),
             )

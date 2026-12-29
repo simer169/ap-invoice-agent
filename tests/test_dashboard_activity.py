@@ -197,7 +197,7 @@ def test_page_shows_header_metrics_timeline_and_diagram(open_page: Open) -> None
     at = open_page(_parked_then_approved())
     text = _texts(at)
     assert "Acme Ltd · INV-1" in text and "113.00 CAD" in text
-    assert "Approved by dana and attached to TREX." in text
+    assert "Approved by dana and attached to MockERP." in text
     assert len(at.metric) == 5 and "simulated" in at.metric[4].label
     assert "violet-badge" in text and "blue-badge" in text and "green-badge" in text
     assert "Check goods received (run 2)" in text

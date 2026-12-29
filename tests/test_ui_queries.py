@@ -89,31 +89,31 @@ def _run_requested(
 
 def _po(c: psycopg.Connection[Any]) -> tuple[int, str]:
     v = c.execute(
-        "INSERT INTO trex.vendors (vendor_code, name, payment_terms_days) "
+        "INSERT INTO mockerp.vendors (vendor_code, name, payment_terms_days) "
         "VALUES ('UI-V1', 'UI Test Vendor', 45) RETURNING id"
     ).fetchone()
     assert v
     po = c.execute(
-        "INSERT INTO trex.purchase_orders (po_number, vendor_id, order_date, status, total) "
+        "INSERT INTO mockerp.purchase_orders (po_number, vendor_id, order_date, status, total) "
         "VALUES ('UI-PO-1', %s, '2026-10-01', 'PARTIAL', 500) RETURNING id",
         (v[0],),
     ).fetchone()
     assert po
     for no, qty in ((1, 10), (2, 5)):
         c.execute(
-            "INSERT INTO trex.po_lines (po_id, line_no, part_no, description, qty_ordered, "
+            "INSERT INTO mockerp.po_lines (po_id, line_no, part_no, description, qty_ordered, "
             "unit_price) VALUES (%s, %s, %s, 'desc', %s, 10)",
             (po[0], no, f"P{no}", qty),
         )
     rr = c.execute(
-        "INSERT INTO trex.receiving_reports (rr_number, po_id, received_at, received_by) "
+        "INSERT INTO mockerp.receiving_reports (rr_number, po_id, received_at, received_by) "
         "VALUES ('UI-RR-1', %s, '2026-10-20 10:00+00', 'clerk') RETURNING id",
         (po[0],),
     ).fetchone()
     assert rr
     c.execute(
-        "INSERT INTO trex.receiving_lines (rr_id, po_line_id, qty_received) "
-        "SELECT %s, id, 10 FROM trex.po_lines WHERE po_id = %s AND line_no = 1",
+        "INSERT INTO mockerp.receiving_lines (rr_id, po_line_id, qty_received) "
+        "SELECT %s, id, 10 FROM mockerp.po_lines WHERE po_id = %s AND line_no = 1",
         (rr[0], po[0]),
     )
     return int(v[0]), "UI-PO-1"
@@ -185,7 +185,7 @@ def test_vendor_stats(conn: psycopg.Connection[Any]) -> None:
     vendor_id, _ = _po(conn)
     for n, total in (("A", 100), ("B", 300)):
         conn.execute(
-            "INSERT INTO trex.vendor_invoice_history (vendor_id, invoice_number, invoice_date, "
+            "INSERT INTO mockerp.vendor_invoice_history (vendor_id, invoice_number, invoice_date, "
             "total) VALUES (%s, %s, '2026-09-01', %s)",
             (vendor_id, n, total),
         )
@@ -209,7 +209,7 @@ def test_readonly_role_privileges(conn: psycopg.Connection[Any]) -> None:
         ).fetchone()
         return bool(row and row[0])
 
-    for table in ("agent.processed_emails", "agent.extractions", "trex.purchase_orders"):
+    for table in ("agent.processed_emails", "agent.extractions", "mockerp.purchase_orders"):
         assert has(table, "SELECT")
         assert not has(table, "INSERT")
         assert not has(table, "UPDATE")
