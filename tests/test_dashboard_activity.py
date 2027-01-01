@@ -276,7 +276,9 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[AppTest]:
     monkeypatch.setattr(api_client, "activity", lambda tid: activity)
     monkeypatch.setattr(api_client, "notifications", lambda: NotificationList(unread=0, items=[]))
     monkeypatch.setattr(data, "demo_mode", lambda: False)
-    yield AppTest.from_file(str(DASHBOARD / "app.py"), default_timeout=40)
+    at = AppTest.from_file(str(DASHBOARD / "app.py"), default_timeout=40)
+    at.session_state["user"] = "dana"  # signed in; the login itself is in test_login.py
+    yield at
     st.cache_data.clear()
 
 

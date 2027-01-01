@@ -111,6 +111,7 @@ uv sync
 cp .env.example .env          # fill in your own keys; never commit .env
 uv run python scripts/check_setup.py
 uv run python scripts/migrate.py
+uv run python scripts/make_login.py yourname   # prints a DASHBOARD_USERS line for .env
 ```
 
 Run the pipeline end to end:
@@ -124,6 +125,8 @@ uv run python -m ap_agent.graph.run --pending                                # v
 uv run uvicorn ap_agent.api.main:app --reload                               # API (set API_KEY in .env)
 uv run streamlit run dashboard/app.py                                        # operator workbench (calls the API)
 ```
+
+The dashboard opens with a login screen. Logins are `name:hash` entries in `DASHBOARD_USERS` (salted scrypt, never the password); five wrong tries lock a name for a minute, and with no login set up nobody gets in. Every decision is recorded under the signed-in name. Reloading the page signs you out.
 
 The API's docs are at `http://127.0.0.1:8000/docs`; every `/api/v1` route needs the `X-API-Key` header. Approved invoices can be exported as a schema-valid ISO 20022 `pain.001.001.03` file (fake bank details) from the dashboard's Payments page or with:
 
@@ -173,7 +176,7 @@ uv run python scripts/prepare_demo.py --apply    # lists what it would reset, as
 
 ### Two-minute script
 
-Start the API and the dashboard, switch on **Demo invoices**, and open each invoice with its **Agent activity** button.
+Start the API and the dashboard, sign in, switch on **Demo invoices**, and open each invoice with its **Agent activity** button.
 
 | Time | Show | Say |
 | --- | --- | --- |
