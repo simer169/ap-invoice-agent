@@ -90,7 +90,7 @@ class AiUse(BaseModel):
 class StepPart(BaseModel):
     title: str
     done_by: DoneBy | None  # None: this part did not run
-    status: Literal["done", "attention", "not_needed"]
+    status: Literal["done", "attention", "failed", "not_needed"]
     reason: str
     ai: AiUse | None = None
 
@@ -529,6 +529,18 @@ def _anomaly_parts(v: _Visit, price: _Visit | None, rows: ActivityRows) -> list[
         ai = _explanation_ai(v, price, rows, str(text))
         parts.append(
             StepPart(title="Explanation", done_by="ai", status="done", reason=str(text), ai=ai)
+        )
+    elif error := report.get("explanation_error"):
+        note = "The AI call failed; its tokens and cost were not recorded."
+        parts.append(
+            StepPart(
+                title="Explanation",
+                done_by="ai",
+                status="failed",
+                reason=f"AI explanation unavailable ({error}). The flags come from the rules and "
+                "are complete.",
+                ai=_unknown_ai("explain_flags", note),
+            )
         )
     else:
         parts.append(

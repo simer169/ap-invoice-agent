@@ -2,11 +2,13 @@
 
 `evaluate_rules` is pure (no DB, no LLM). `check_anomalies` loads history stats and similar past
 invoices, runs the rules, and makes ONE LLM call to explain warning/block flags in plain English
-(cached by thread_id). The explanation never changes a flag or a decision.
+(cached by thread_id). The explanation never changes a flag or a decision, and a failed call only
+leaves it empty (`explanation_error`). Database errors always propagate.
 """
 
 import hashlib
 import json
+import logging
 import re
 import statistics
 from collections.abc import Callable
@@ -20,6 +22,8 @@ from pydantic import BaseModel, Field
 
 from ap_agent.embeddings import embed_texts, line_summary, summary_text, to_vector_literal
 from ap_agent.tools.pricing import PriceVarianceResult
+
+log = logging.getLogger(__name__)
 
 Severity = Literal["info", "warning", "block"]
 
@@ -52,6 +56,7 @@ class AnomalyReport(BaseModel):
     flags: list[Flag] = Field(default_factory=list)
     similar_invoices: list[SimilarInvoice] = Field(default_factory=list)
     explanation: str | None = None
+    explanation_error: str | None = None  # error type when the AI call failed; never its text
     summary_text: str | None = None  # what was embedded; the parked row embeds the same text
 
     @property
@@ -334,7 +339,9 @@ def llm_explain(context: dict[str, Any]) -> ExplainResult:
 
         @field_validator("text")
         @classmethod
-        def _no_new_numbers(cls, v: str, info: ValidationInfo) -> str:
+        def _usable(cls, v: str, info: ValidationInfo) -> str:
+            if not v.strip():
+                raise ValueError("the explanation is empty")
             bad = unsupported_numbers(v, (info.context or {}).get("evidence", {}))
             if bad:
                 raise ValueError(f"numbers not in the evidence: {sorted(bad)}; use only given ones")
@@ -485,10 +492,20 @@ def check_anomalies(
         key = _flags_hash(report)
         text = _cached_explanation(conn, thread_id, key)
         if text is None:
-            from ap_agent.llm import trace_session
+            from ap_agent.llm import error_type, trace_session
 
-            with trace_session(thread_id):
-                res = explain(_explain_context(invoice, vendor_name, report))
+            context = _explain_context(invoice, vendor_name, report)
+            try:
+                with trace_session(thread_id):
+                    res = explain(context)
+            except psycopg.Error:
+                raise
+            except Exception as exc:  # noqa: BLE001 - only the AI call is optional
+                report.explanation_error = error_type(exc)
+                log.warning(
+                    "AI explanation failed for %s: %s", thread_id, report.explanation_error
+                )
+                return report  # not cached, so a later run asks the AI again
             _store_explanation(conn, thread_id, key, res)
             text = res.text
         report.explanation = text

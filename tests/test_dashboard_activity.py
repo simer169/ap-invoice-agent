@@ -219,6 +219,12 @@ def test_page_for_an_old_and_a_flagged_invoice(open_page: Open) -> None:
     text = _texts(open_page(_activity(Harness(_world(anomaly=flagged)).run())))
     assert "**Rules:**" in text and "**Explanation:** AI text" in text
 
+    st.cache_data.clear()
+    failed = {"flags": [WARNING], "explanation": None, "explanation_error": "APITimeoutError"}
+    text = _texts(open_page(_activity(Harness(_world(anomaly=failed)).run())))
+    assert "Failed] **Explanation:** AI explanation unavailable" in text
+    assert "Not used" not in text
+
 
 def test_replay_and_show_all(open_page: Open, monkeypatch: pytest.MonkeyPatch) -> None:
     a = _parked_then_approved()

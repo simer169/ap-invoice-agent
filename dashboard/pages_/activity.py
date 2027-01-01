@@ -81,6 +81,8 @@ def _step(s: ActivityStep) -> None:
                 badge = f":{tint}-badge[{sign} {name}]"
             else:
                 badge = ":gray-badge[Not used]"
+            if part.status == "failed":
+                badge += " :red-badge[:material/error: Failed]"
             st.markdown(f"{badge} **{view.escape(part.title)}:** {view.escape(part.reason)}")
             if part.ai:
                 st.caption(view.escape(view.ai_line(part.ai)))
