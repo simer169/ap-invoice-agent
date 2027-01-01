@@ -1,6 +1,6 @@
 # AP Invoice Tracking Agent
 
-Portfolio project. Mock of a purchasing system ("Octopos"). ALL data is fake. Never use real company data.
+Portfolio project. Mock of a purchasing system ("MockERP"). ALL data is fake. Never use real company data.
 
 ## Rules
 
