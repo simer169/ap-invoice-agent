@@ -41,7 +41,7 @@ flowchart LR
 1. **Email watcher** (plain code). Reads the inbox (Gmail over IMAP, or a folder of `.eml` files), keeps PDF attachments, stores them encrypted in S3 under their SHA-256 hash, and records every email so nothing is processed twice.
 2. **Invoice reader** (LLM). Extracts vendor, invoice number, date, PO, line items and totals into a Pydantic model. Validators check the arithmetic; if the numbers do not add up, the error is sent back and the model corrects itself. Scanned PDFs fall back to vision. Dates are returned as printed and parsed in code, with ambiguous `03/11/2026`-style dates flagged.
 3. **MockERP validator** (SQL tools, no LLM). Matches the vendor (exact, email domain, fuzzy), the PO (number, email-subject hint, or content scoring when no PO is printed), checks for duplicates and re-issues, and reads line-level receiving status.
-4. **Anomaly check.** Rules flag price over tolerance, quantities billed above received, lines not on the PO, currency mismatches and future dates. A statistical check and a pgvector similarity search over the vendor's invoice history flag unusual amounts. The LLM only writes a short explanation of the evidence for the clerk.
+4. **Anomaly check.** Rules flag price over tolerance, quantities billed above received, lines not on the PO, currency mismatches and future dates. A statistical check and a pgvector similarity search over the vendor's invoice history flag unusual amounts. The LLM only writes a short explanation of the evidence for the clerk. If that call fails, the flags stay and the invoice still goes to review, marked "AI explanation unavailable".
 
 5. **Poller** (plain SQL, no LLM). Finds parked invoices whose PO has become fully received and resumes exactly those threads. It also raises near-due and early-payment-discount alerts, written to a notifications table (and Slack, if configured).
 6. **Human approval.** The clerk approves, rejects or holds each invoice, or resolves an exception by picking a suggested vendor or PO. Blocking anomalies need a written override reason, enforced in the agent, not only the UI. Approved invoices are attached in MockERP and every decision lands in an audit log.
@@ -111,6 +111,7 @@ uv sync
 cp .env.example .env          # fill in your own keys; never commit .env
 uv run python scripts/check_setup.py
 uv run python scripts/migrate.py
+uv run python scripts/make_login.py yourname   # prints a DASHBOARD_USERS line for .env
 ```
 
 Run the pipeline end to end:
@@ -124,6 +125,8 @@ uv run python -m ap_agent.graph.run --pending                                # v
 uv run uvicorn ap_agent.api.main:app --reload                               # API (set API_KEY in .env)
 uv run streamlit run dashboard/app.py                                        # operator workbench (calls the API)
 ```
+
+The dashboard opens with a login screen. Logins are `name:hash` entries in `DASHBOARD_USERS` (salted scrypt, never the password); five wrong tries lock a name for a minute, and with no login set up nobody gets in. Every decision is recorded under the signed-in name. Reloading the page signs you out.
 
 The API's docs are at `http://127.0.0.1:8000/docs`; every `/api/v1` route needs the `X-API-Key` header. Approved invoices can be exported as a schema-valid ISO 20022 `pain.001.001.03` file (fake bank details) from the dashboard's Payments page or with:
 
@@ -173,7 +176,7 @@ uv run python scripts/prepare_demo.py --apply    # lists what it would reset, as
 
 ### Two-minute script
 
-Start the API and the dashboard, switch on **Demo invoices**, and open each invoice with its **Agent activity** button.
+Start the API and the dashboard, sign in, switch on **Demo invoices**, and open each invoice with its **Agent activity** button.
 
 | Time | Show | Say |
 | --- | --- | --- |

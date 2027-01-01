@@ -1,6 +1,7 @@
 """Settings loaded from .env. The only place secrets are read."""
 
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
@@ -179,6 +180,34 @@ def get_api_url() -> str:
 
 class SettingsError(RuntimeError):
     """Raised when required settings are missing or invalid."""
+
+
+class LoginSettings(BaseSettings):
+    """Only the dashboard logins, so the login screen works without every other key."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=True)
+
+    DASHBOARD_USERS: SecretStr | None = None
+
+
+_LOGIN_ENTRY = re.compile(r"([^:,]+):([0-9a-f]{32}\.[0-9a-f]{64})")
+
+
+def get_dashboard_users() -> dict[str, str]:
+    """Name -> password hash (never print it). Empty when no login is configured."""
+    raw = LoginSettings().DASHBOARD_USERS
+    users: dict[str, str] = {}
+    for entry in (raw.get_secret_value() if raw else "").split(","):
+        if not entry.strip():
+            continue
+        m = _LOGIN_ENTRY.fullmatch(entry.strip())
+        if m is None or m[1].strip().casefold() in {n.casefold() for n in users}:
+            raise SettingsError(
+                "DASHBOARD_USERS has a malformed or repeated entry; "
+                "create entries with scripts/make_login.py"
+            )
+        users[m[1].strip()] = m[2]
+    return users
 
 
 @lru_cache

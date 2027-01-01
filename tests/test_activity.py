@@ -325,6 +325,21 @@ def test_anomaly_step_shows_rules_and_ai_explanation(get: Any) -> None:
     assert body["ai_totals"]["cost_usd"] == pytest.approx(0.01)
 
 
+def test_failed_ai_explanation_is_shown_as_failed(get: Any) -> None:
+    world = FakeWorld()
+    world.anomaly = {"flags": [WARNING], "explanation": None, "explanation_error": "APITimeoutError"}
+    h = Harness(world).run()
+    h.set_extraction(datetime.now(UTC))
+    body = get(h).json()
+    _, explanation = _step(body, "anomaly_check")["parts"]
+    assert (explanation["status"], explanation["done_by"]) == ("failed", "ai")
+    assert "AI explanation unavailable (APITimeoutError)" in explanation["reason"]
+    assert explanation["ai"]["cost_usd"] is None and body["ai_totals"]["complete"] is False
+    assert [s["node"] for s in body["steps"]] == CLEAN_PATH  # the extra audit row moves nothing
+    (row,) = [a for a in h.rows.audits if a.action == "AI_EXPLANATION_FAILED"]
+    assert row.details == {"error_type": "APITimeoutError"}
+
+
 def test_failed_extraction_cost_is_unknown_not_zero(get: Any) -> None:
     world = FakeWorld()
     world.extract_fails = True

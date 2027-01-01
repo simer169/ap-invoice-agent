@@ -33,6 +33,7 @@ Body = Callable[[InvoiceState], tuple[Update, str]]
 
 NO_PO_NUMBER_REASON = "PO matched without PO number - confirm"
 RECEIPT_REASON = "PO not fully received"
+AI_UNAVAILABLE_REASON = "AI explanation unavailable"
 CRASH_ENV = "AP_CRASH_AFTER"
 _ANOMALY_PREFIX = re.compile(r"^Anomaly \S+ \(\w+\): ")
 
@@ -178,7 +179,12 @@ def make_nodes(deps: Deps) -> dict[str, NodeFn]:
             update["reasons"] = [
                 f"Anomaly {f['code']} ({f['severity']}): {f['message']}" for f in flags
             ]
-        return update, f"{len(report.get('flags') or [])} flag(s), {blocks} block"
+        note = f"{len(report.get('flags') or [])} flag(s), {blocks} block"
+        if error := report.get("explanation_error"):  # the flags stand; a person still decides
+            update["reasons"] = [*update.get("reasons", []), AI_UNAVAILABLE_REASON]
+            deps.audit(state["thread_id"], "AI_EXPLANATION_FAILED", {"error_type": error})
+            note += ", AI explanation failed"
+        return update, note
 
     def reject(state: InvoiceState) -> tuple[Update, str]:
         return {"status": "REJECTED"}, f"rejected: {state['duplicate']['existing_ref']}"

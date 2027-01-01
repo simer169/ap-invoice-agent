@@ -17,6 +17,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
 import instructor
+from instructor.core import InstructorRetryException
 from openai import DefaultHttpxClient, OpenAI
 
 from ap_agent.config import get_langfuse_config, get_settings
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     import httpx2  # the HTTP library openai>=3 is built on (not httpx)
 
 log = logging.getLogger(__name__)
+# Instructor logs the full error text, which can quote the AI's answer. Callers log the type.
+logging.getLogger("instructor.v2.retry").setLevel(logging.CRITICAL)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TIMEOUT_SECONDS = 60.0
@@ -98,6 +101,13 @@ def _on_request(request: "httpx2.Request") -> None:
     usage = _current.get()
     if usage is not None and request.headers.get("x-stainless-retry-count", "0") != "0":
         usage.http_retries += 1
+
+
+def error_type(exc: BaseException) -> str:
+    """Type name only, safe to store. Looks inside instructor's wrapper for the real error."""
+    if isinstance(exc, InstructorRetryException) and exc.__cause__ is not None:
+        exc = exc.__cause__
+    return type(exc).__name__
 
 
 # ------------------------------------------------------------------------------------- tracing

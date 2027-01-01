@@ -1,13 +1,18 @@
 """Anomaly rules (pure, no DB/LLM), explanation guard, and the DB-backed check with fakes."""
 
 import json
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import httpx2
+import psycopg
 import pytest
 
+from ap_agent import config, llm
 from ap_agent.embeddings import line_summary, summary_text, to_vector_literal
 from ap_agent.tools.anomalies import (
     AnomalyReport,
@@ -259,6 +264,128 @@ def test_embedding_failure_degrades_to_rules_only(conn: Any) -> None:
     st = _state(vid, "invoice-noembed", _pricing(_line("100", "120")))
     rep = check_anomalies(st, c, embed=boom, explain=Explainer())
     assert rep.similar_invoices == [] and "PRICE_OVER_TOLERANCE" in {f.code for f in rep.flags}
+
+
+# ------------------------------------------- the AI call is optional (fake AI client and database)
+FAKE_KEY = "fake-key-123"
+GOOD_TEXT = "The price is above the PO price."
+
+
+class FakeConn:
+    """Answers the queries of check_anomalies; `fail_on` makes one of them a database error."""
+
+    def __init__(self, fail_on: str | None = None) -> None:
+        self.fail_on = fail_on
+        self.stored: dict[str, tuple[str, str]] = {}  # thread_id -> flags_hash, explanation
+
+    def execute(self, sql: str, params: tuple[Any, ...]) -> Any:
+        if self.fail_on and self.fail_on in sql:
+            raise psycopg.OperationalError("connection lost")
+        row: tuple[Any, ...] | None = None
+        if "FROM mockerp.vendors" in sql:
+            row = ("V", "CAD")
+        elif "count(*)" in sql:
+            row = (0, None, None)
+        elif "SELECT flags_hash" in sql:
+            row = self.stored.get(params[0])
+        elif "INSERT INTO agent.anomaly_explanations" in sql:
+            self.stored[params[0]] = (params[1], params[2])
+        return SimpleNamespace(fetchone=lambda: row, fetchall=list)
+
+
+FakeAI = Callable[[str | None], list[str]]
+
+
+@pytest.fixture
+def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAI:
+    """Real llm_explain and instructor, fake HTTP. An answer of None means the request times out."""
+
+    def install(answer: str | None) -> list[str]:
+        requests: list[str] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            requests.append(str(request.url))
+            if answer is None:
+                raise httpx2.ReadTimeout("slow", request=request)
+            function = {"name": "Explanation", "arguments": json.dumps({"text": answer})}
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": "t", "type": "function", "function": function}],
+            }
+            return httpx2.Response(200, json={
+                "id": "x", "object": "chat.completion", "created": 1, "model": "fake/m",
+                "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13},
+            })  # fmt: skip
+
+        client = llm.build_client(
+            FAKE_KEY, base_url="http://llm.invalid/v1", transport=httpx2.MockTransport(handler)
+        )
+        monkeypatch.setattr(llm, "get_client", lambda: client)
+        return requests
+
+    monkeypatch.setattr(llm, "_langfuse", lambda: None)
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(STRONG_MODEL="fake/m"))
+    return install
+
+
+def _check(conn: FakeConn, **kwargs: Any) -> AnomalyReport:
+    state = _state(1, "invoice-ai", _pricing(_line("100", "120")))
+    return check_anomalies(state, conn, embed=_fake_embed, **kwargs)  # type: ignore[arg-type]
+
+
+def test_normal_answer_is_kept_and_cached(fake_ai: FakeAI) -> None:
+    requests, conn = fake_ai(GOOD_TEXT), FakeConn()
+    for _ in range(2):  # the second run reads the cache
+        rep = _check(conn)
+        assert rep.explanation == GOOD_TEXT and rep.explanation_error is None
+    assert len(requests) == 1 and conn.stored["invoice-ai"][1] == GOOD_TEXT
+
+
+def test_timeout_keeps_the_flags_and_is_not_cached(fake_ai: FakeAI) -> None:
+    requests, conn = fake_ai(None), FakeConn()
+    rep = _check(conn)
+    assert _codes(rep.flags) == {"PRICE_OVER_TOLERANCE": "block"}
+    assert rep.explanation is None and rep.explanation_error == "APITimeoutError"
+    assert len(requests) == 3  # the SDK's own retries ran first
+    assert conn.stored == {}
+
+    assert len(fake_ai(GOOD_TEXT)) == 0
+    again = _check(conn)  # the AI works again: it is asked, not skipped
+    assert again.explanation == GOOD_TEXT and again.explanation_error is None
+
+
+@pytest.mark.parametrize("answer", ["Invented amount 98765.", "  "])
+def test_invalid_answer_keeps_the_flags_and_logs_no_text(
+    fake_ai: FakeAI, caplog: pytest.LogCaptureFixture, answer: str
+) -> None:
+    caplog.set_level(logging.INFO)
+    requests, conn = fake_ai(answer), FakeConn()
+    rep = _check(conn)
+    assert _codes(rep.flags) == {"PRICE_OVER_TOLERANCE": "block"}
+    assert rep.explanation is None and rep.explanation_error == "ValidationError"
+    assert len(requests) == 3 and conn.stored == {}
+    assert "AI explanation failed for invoice-ai: ValidationError" in caplog.text
+    for private in (FAKE_KEY, "98765", "validation error", "accounts-payable"):
+        assert private not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "query", ["SELECT flags_hash", "INSERT INTO agent.anomaly_explanations", "count(*)"]
+)
+def test_database_errors_still_raise(fake_ai: FakeAI, query: str) -> None:
+    fake_ai(GOOD_TEXT)
+    with pytest.raises(psycopg.OperationalError):
+        _check(FakeConn(fail_on=query))
+
+
+def test_database_error_inside_the_ai_call_still_raises() -> None:
+    def explain(_: dict[str, Any]) -> ExplainResult:
+        raise psycopg.OperationalError("connection lost")
+
+    with pytest.raises(psycopg.OperationalError):
+        _check(FakeConn(), explain=explain)
 
 
 # ----------------------------------------------------- ground-truth dev invoices (seeded GEN data)

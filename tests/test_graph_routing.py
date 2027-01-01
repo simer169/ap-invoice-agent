@@ -133,6 +133,19 @@ def test_anomaly_flags_do_not_change_route_but_reach_parked_row() -> None:
     assert row["anomalies"] == ["Anomaly PRICE_OVER_TOLERANCE (block): x"]  # info flags not listed
 
 
+def test_failed_ai_explanation_still_reaches_human_review() -> None:
+    w = FakeWorld()
+    flag = {"code": "PRICE", "severity": "block", "message": "x", "evidence": {}}
+    w.anomaly = {"flags": [flag], "explanation": None, "explanation_error": "APITimeoutError"}
+    graph, s = _run(w)
+    assert s.status == "READY"
+    assert graph.get_state({"configurable": {"thread_id": TID}}).next == ("human_review",)
+    row = w.parked[TID]
+    assert row["anomalies"] == ["Anomaly PRICE (block): x", "AI explanation unavailable"]
+    assert row["anomaly_report"]["flags"] == [flag]
+    assert w.audits.count((TID, "AI_EXPLANATION_FAILED")) == 1
+
+
 def test_every_node_writes_history_and_audit() -> None:
     w = FakeWorld()
     graph, _ = _run(w)

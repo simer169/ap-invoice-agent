@@ -3,6 +3,7 @@
 
 Run the API first:  uv run uvicorn ap_agent.api.main:app --reload
 Then:               uv run streamlit run dashboard/app.py
+Everything is behind the login (DASHBOARD_USERS); decisions carry the signed-in name.
 Nothing here starts a payment. The pain.001 file is a download for a person to upload.
 """
 
@@ -17,6 +18,7 @@ for p in (str(HERE.parent), str(HERE)):  # project root (data_gen) and this fold
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import activity_view as view
 import api_client as api
 import data
 import pandas as pd
@@ -24,6 +26,8 @@ import streamlit as st
 
 from ap_agent import ui_queries as q
 from ap_agent.api.schemas import InvoiceDetail
+from ap_agent.config import SettingsError, get_dashboard_users
+from ap_agent.login import sign_in
 
 TTL_SECONDS = 30
 CHIP_COLOR = {"info": "gray", "warning": "orange", "block": "red"}
@@ -84,65 +88,106 @@ def _due(card: q.ApprovalCard) -> str:
     return f"{card.due_date.isoformat()} ({when})"
 
 
-def _acting_as() -> str:
-    return str(st.session_state.get("acting_as", "")).strip()
+def _user() -> str:
+    """The signed-in person, or "". Only the login form sets it."""
+    return str(st.session_state.get("user", ""))
+
+
+def _demo_enabled() -> bool:
+    try:
+        return data.demo_mode()
+    except Exception:  # noqa: BLE001 - settings problems are reported by the pages
+        return False
 
 
 # --- sidebar -----------------------------------------------------------------------------------
 
-with st.sidebar:
-    st.title("AP Workbench")
-    st.caption("All data is fake. Decisions never start a payment.")
-    st.text_input(
-        "Acting as", key="acting_as", placeholder="your name", help="Sent with decisions."
-    )
-    try:
-        notes = api.notifications()
-    except api.ApiError:
-        notes = None
-    label = f":material/notifications: Notifications ({notes.unread if notes else '?'})"
-    with st.popover(label):
-        if notes is None:
-            st.caption("API not reachable.")
-        elif not notes.items:
-            st.caption("No notifications.")
-        else:
-            for n in notes.items:
-                st.markdown(f"{'' if n.read else '**NEW** '}{n.title}")
-                st.caption(n.body)
-            if notes.unread and st.button("Mark all read"):
-                try:
-                    api.mark_all_read()
-                except api.ApiError as exc:
-                    st.error(exc.detail)
-                st.rerun()
-    st.divider()
-    today = data.demo_today()
-    if today:
-        st.info(f"Demo date: {today.isoformat()}")
-    if st.button("Refresh data"):
-        _refresh()
-        st.rerun()
-    st.caption(f"API: {api.base_url()}")
 
-    try:
-        demo_enabled = data.demo_mode()
-    except Exception:  # noqa: BLE001 - settings problems are reported by the pages
-        demo_enabled = False
-    if demo_enabled:
-        st.divider()
-        st.subheader("Dev only: simulate")
-        day = st.date_input("Apply deliveries up to", value=today or date.today())
-        if st.button("Run simulation"):
-            try:
-                changes = data.simulate_day(day)
-            except Exception as exc:  # noqa: BLE001
-                st.error(f"Simulation failed: {type(exc).__name__}")
+def _sidebar() -> None:
+    with st.sidebar:
+        st.title("AP Workbench")
+        st.caption("All data is fake. Decisions never start a payment.")
+        st.markdown(f"Signed in as **{view.escape(_user())}**")
+        if st.button("Sign out", icon=":material/logout:"):
+            st.session_state.clear()
+            st.rerun()
+        try:
+            notes = api.notifications()
+        except api.ApiError:
+            notes = None
+        label = f":material/notifications: Notifications ({notes.unread if notes else '?'})"
+        with st.popover(label):
+            if notes is None:
+                st.caption("API not reachable.")
+            elif not notes.items:
+                st.caption("No notifications.")
             else:
-                _refresh()
-                st.success(f"{len(changes)} change(s) applied" if changes else "Nothing to apply")
-                if changes:
-                    st.code("\n".join(changes))
+                for n in notes.items:
+                    st.markdown(f"{'' if n.read else '**NEW** '}{n.title}")
+                    st.caption(n.body)
+                if notes.unread and st.button("Mark all read"):
+                    try:
+                        api.mark_all_read()
+                    except api.ApiError as exc:
+                        st.error(exc.detail)
+                    st.rerun()
+        st.divider()
+        today = data.demo_today()
+        if today:
+            st.info(f"Demo date: {today.isoformat()}")
+        if st.button("Refresh data"):
+            _refresh()
+            st.rerun()
+        st.caption(f"API: {api.base_url()}")
+
+        if _demo_enabled():
+            st.divider()
+            st.subheader("Dev only: simulate")
+            day = st.date_input("Apply deliveries up to", value=today or date.today())
+            if st.button("Run simulation"):
+                try:
+                    changes = data.simulate_day(day)
+                except Exception as exc:  # noqa: BLE001
+                    st.error(f"Simulation failed: {type(exc).__name__}")
+                else:
+                    _refresh()
+                    st.success(
+                        f"{len(changes)} change(s) applied" if changes else "Nothing to apply"
+                    )
+                    if changes:
+                        st.code("\n".join(changes))
+
+
+# --- login -------------------------------------------------------------------------------------
+
+
+def _login() -> None:
+    """The only thing a visitor sees until they sign in."""
+    _, middle, _ = st.columns([1, 1, 1])
+    with middle:
+        st.title("AP Workbench")
+        st.caption("Sign in to continue. All data is fake.")
+        try:
+            users = get_dashboard_users()
+        except SettingsError as exc:
+            st.error(str(exc))
+            return
+        if not users:
+            st.error("No login is set up yet, so nobody can sign in.")
+            st.caption("Create one, add the line it prints to .env, then reload this page:")
+            st.code("uv run python scripts/make_login.py yourname", language="bash")
+            return
+        with st.form("login"):
+            name = st.text_input("Name", autocomplete="username")
+            password = st.text_input("Password", type="password", autocomplete="current-password")
+            submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if submitted:
+            user, problem = sign_in.check(name, password, users)
+            if user is None:
+                st.error(problem)
+            else:
+                st.session_state["user"] = user
+                st.rerun()
 
 
 # --- approval queue ----------------------------------------------------------------------------
@@ -159,13 +204,9 @@ def _metrics_strip(m: q.QueueMetrics) -> None:
 
 
 def _decide(detail: InvoiceDetail, decision: dict[str, Any], verb: str) -> None:
-    user = _acting_as()
-    if not user:
-        st.error("Enter your name under 'Acting as' in the sidebar first.")
-        return
     card = detail.card
     try:
-        res = api.decide(card.thread_id, {**decision, "user": user})
+        res = api.decide(card.thread_id, {**decision, "user": _user()})
     except api.ApiError as exc:
         st.error(exc.detail if exc.status else f"Could not {verb}: {exc.detail}")
         return
@@ -331,7 +372,7 @@ def _detail_view(thread_id: str) -> None:
 
 def _demo_filter() -> dict[str, str]:
     """The demo invoices (thread_id -> story) while the switch is on, else empty."""
-    stories = data.demo_stories() if demo_enabled else {}
+    stories = data.demo_stories() if _demo_enabled() else {}
     if not stories:
         return {}
     # Streamlit forgets a widget when another page opens, so the choice is kept separately.
@@ -388,8 +429,6 @@ def queue_page() -> None:
     if clicked:
         _open_activity(clicked)
     st.header("Approval queue")
-    if not _acting_as():
-        st.warning("Enter your name under 'Acting as' in the sidebar before deciding anything.")
     flash = st.session_state.pop("flash", None)
     if flash:
         st.success(flash)
@@ -510,4 +549,10 @@ pages = [
     st.Page("pages_/purchase_orders.py", title="Purchase orders", icon=":material/package_2:"),
     st.Page("pages_/vendors.py", title="Vendors", icon=":material/storefront:"),
 ]
-st.navigation(pages).run()
+# Registered before the login too, so a link to one invoice still opens it after signing in.
+page = st.navigation(pages, position="sidebar" if _user() else "hidden")
+if not _user():
+    _login()
+    st.stop()
+_sidebar()
+page.run()
