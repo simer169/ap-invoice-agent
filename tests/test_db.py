@@ -1,4 +1,4 @@
-"""Integration tests for the Octopos mock DB. Skipped when DATABASE_URL is unset.
+"""Integration tests for the MockERP mock DB. Skipped when DATABASE_URL is unset.
 
 Schema creation is committed (migrations are meant to persist); all test rows live in a
 transaction that is rolled back at the end.

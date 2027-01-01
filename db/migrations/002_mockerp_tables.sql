@@ -1,4 +1,4 @@
--- Mock Octopos purchasing system. ALL data is fake.
+-- MockERP, a mock purchasing system. ALL data is fake.
 
 CREATE TABLE IF NOT EXISTS mockerp.vendors (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

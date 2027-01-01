@@ -44,7 +44,7 @@ flowchart LR
 4. **Anomaly check.** Rules flag price over tolerance, quantities billed above received, lines not on the PO, currency mismatches and future dates. A statistical check and a pgvector similarity search over the vendor's invoice history flag unusual amounts. The LLM only writes a short explanation of the evidence for the clerk.
 
 5. **Poller** (plain SQL, no LLM). Finds parked invoices whose PO has become fully received and resumes exactly those threads. It also raises near-due and early-payment-discount alerts, written to a notifications table (and Slack, if configured).
-6. **Human approval.** The clerk approves, rejects or holds each invoice, or resolves an exception by picking a suggested vendor or PO. Blocking anomalies need a written override reason, enforced in the agent, not only the UI. Approved invoices are attached in the mock MockERP and every decision lands in an audit log.
+6. **Human approval.** The clerk approves, rejects or holds each invoice, or resolves an exception by picking a suggested vendor or PO. Blocking anomalies need a written override reason, enforced in the agent, not only the UI. Approved invoices are attached in MockERP and every decision lands in an audit log.
 7. **Payment hand-off.** Approved invoices can be exported as an ISO 20022 `pain.001.001.03` file, validated against the official XSD. Building the file moves no money; a person uploads it to the bank.
 
 Each invoice runs in its **own LangGraph thread** (`invoice-<sha256>`), checkpointed to Postgres after every step. A crash mid-run resumes from the last checkpoint without paying for extraction again.
@@ -87,7 +87,18 @@ A receiving simulator (`data_gen.simulate --day`) moves the calendar forward to 
 
 ## Evaluation
 
-`evals/outcome_check.py` compares every invoice in the 50-invoice synthetic eval set with its ground-truth outcome as of a given demo date. It counts human decisions (approved, rejected) as correct outcomes, scores exact duplicates by the duplicate email itself, requires the correct PO for invoices matched without a printed PO number, scores anomaly scenarios on the expected flag code, and lists false-positive flags separately. No results are published yet; the full eval report is on the roadmap.
+`evals/outcome_check.py` compares every invoice in the 50-invoice synthetic eval set with its ground-truth outcome as of a given demo date. It counts human decisions (approved, rejected) as correct outcomes, scores exact duplicates by the duplicate email itself, requires the correct PO for invoices matched without a printed PO number, scores anomaly scenarios on the expected flag code, and lists false-positive flags separately.
+
+Results on the 50-invoice eval set (run on 29 December 2026, scored as of 18 November in the demo calendar):
+
+| Metric | Result |
+| --- | --- |
+| Invoices in the correct final state | 50 of 50 |
+| Exact duplicates caught | 4 of 4 |
+| Price and amount anomalies flagged | 6 of 6 |
+| False amount alarms on normal invoices | 10 of 21 checked |
+
+All data is synthetic. Nine invoices had stopped in the anomaly check and had to be resumed from their checkpoints before this score. The false alarms come mostly from generated vendor history that is smaller than the generated orders. Field-level extraction accuracy is not measured yet; it is on the roadmap.
 
 ## Quickstart
 
